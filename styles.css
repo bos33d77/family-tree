@@ -210,3 +210,26 @@ nav.tabs button[aria-current=page]{color:var(--g2);background:var(--soft);font-w
 .qrow{border:1.5px solid var(--line);border-radius:14px;padding:12px;border-inline-start:5px solid var(--m)}
 .qrow.f{border-inline-start-color:var(--f)}
 @media print{#print .cn.m rect.box{fill:#eaf3f8}#print .cn.f rect.box{fill:#f9ebf0}#print .cn.dead rect.box{fill:#eeeeee}}
+
+/* عرض العائلة ومربعات الإضافة */
+.gh{cursor:pointer}
+.gh rect{fill:color-mix(in srgb,var(--gold) 6%,transparent);stroke:var(--gold);stroke-width:1.8;stroke-dasharray:7 5}
+.gh text{fill:var(--gold);font:700 14px "IBM Plex Sans Arabic",sans-serif}
+.gh:hover rect{fill:color-mix(in srgb,var(--gold) 14%,transparent)}
+.edge.ge{stroke-dasharray:5 4;stroke:color-mix(in srgb,var(--gold) 55%,var(--line))}
+.marry{fill:none;stroke:var(--gold);stroke-width:2.5}
+.cn.focus rect.box{stroke:var(--gold);stroke-width:3.5}
+.me-tag rect{fill:var(--gold)}.me-tag text{fill:#fff;font:700 12px "IBM Plex Sans Arabic",sans-serif}
+.chipbtn.on{border-color:var(--gold);color:var(--gold)}
+.hint{font-size:13px;margin:8px 2px 0}
+.mecard{border-color:var(--gold)}
+#vtools{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media print{#print .gh{display:none}#print .me-tag rect{fill:#a8741c}}
+
+.topacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.topacts .btn{margin-top:0;min-height:42px;padding:8px 16px}
+.dzb{color:#b3352f!important}
+.qrow.gone{opacity:.55;border-style:dashed}
+.qrow.gone .qn{text-decoration:line-through}
+.h3.row .lnk{font-size:14px;font-weight:500}
+.lkopt{align-items:flex-start;margin:8px 0}.lkopt input{margin-top:3px}.lkopt small{display:block;font-size:13px}
