@@ -552,7 +552,7 @@ function vMore() {
   <h3 class="h3">الخصوصية</h3>
   <label class="chk"><input type="checkbox" id="hp" ${S.tree.hideFemPhotos ? 'checked' : ''}> إخفاء صور النساء عن الجميع</label>
   <label class="chk"><input type="checkbox" id="hn" ${S.tree.hideFemNames ? 'checked' : ''}> إظهار النساء كـ«كريمة فلان» للمشاهدين</label></div>
-  <h2 class="sec">استيراد البيانات</h2><div class="card"><p class="muted" style="margin-top:0">الصق البيانات المنسوخة من نسخة Claude السابقة، أو اختر ملف نسخة احتياطية.</p><textarea id="imp" class="in" rows="3" dir="ltr" placeholder='{"people":[...]}'></textarea><div class="row"><button class="btn" id="igo2">استيراد</button><label class="btn alt" style="margin-top:16px">اختيار ملف<input type="file" id="impf" accept=".json,application/json" hidden></label></div></div>`;
+  <h2 class="sec">استيراد البيانات</h2><div class="card"><p class="muted" style="margin-top:0">اختر ملف GEDCOM (‎.ged) من MyHeritage أو غيره، أو ملف نسخة احتياطية، أو الصق البيانات المنسوخة من نسخة Claude السابقة.</p><textarea id="imp" class="in" rows="3" dir="ltr" placeholder='{"people":[...]}'></textarea><div class="row"><button class="btn" id="igo2">استيراد</button><label class="btn alt" style="margin-top:16px">اختيار ملف<input type="file" id="impf" accept=".json,.ged,.gedcom,application/json,text/plain" hidden></label></div></div>`;
   h += `<h2 class="sec">الحساب</h2><div class="row"><button class="btn alt" data-act="home" style="margin-top:0">كل أشجاري</button><button class="btn alt" data-act="logout" style="margin-top:0">تسجيل الخروج</button></div><p class="muted" style="font-size:13px">${esc(myName())}</p>`;
   return h;
 }
@@ -568,15 +568,73 @@ function bindMore() {
 }
 async function saveTree(x) { try { await fb.update('trees/' + S.treeId, x); toast('تم الحفظ'); } catch (e) { toast('تعذّر الحفظ'); } }
 async function importData(txt) {
+  txt = String(txt || '').replace(/^﻿/, '');
+  if (/^\s*0\s+HEAD/.test(txt)) return importGedcom(txt);
   let d; try { d = JSON.parse(txt); } catch (e) { return toast('البيانات غير صحيحة'); }
   const people = Array.isArray(d) ? d : d.people; if (!Array.isArray(people) || !people.length) return toast('لا يوجد أشخاص في البيانات');
+  await writePeople(people, d.settings || {});
+}
+async function writePeople(people, st) {
   const clean = p => ({ name: String(p.name || ''), gender: p.gender === 'f' ? 'f' : 'm', fatherId: p.fatherId || null, motherId: p.motherId || null, family: p.family || '', spouses: Array.isArray(p.spouses) ? p.spouses : [], at: p.at || 0, birth: p.birth || '', death: p.death || '', deceased: !!p.deceased, notes: p.notes || '', photo: typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : null, by: S.user.uid });
   const ops = people.filter(p => p.id && /^[\w-]+$/.test(p.id)).map(p => ({ t: 'set', path: tp('people/' + p.id), data: clean(p) }));
   try {
+    toast('جارٍ الاستيراد…');
     await fb.batch(ops);
-    const st = d.settings || {}; const up = {}; if (st.rootId) up.rootId = st.rootId; if (st.title && !S.tree.title) up.title = st.title; if (Object.keys(up).length) await fb.update('trees/' + S.treeId, up);
+    const up = {}; if (st && st.rootId) up.rootId = st.rootId; if (st && st.title && !S.tree.title) up.title = st.title; if (Object.keys(up).length) await fb.update('trees/' + S.treeId, up);
     toast(`تم استيراد ${num(ops.length)} شخصاً`); ui.inited = false; ui.tab = 'tree'; renderTree(true);
   } catch (e) { console.error(e); toast('تعذّر الاستيراد'); }
+}
+
+/* ---------- استيراد GEDCOM (من MyHeritage وغيره) ---------- */
+function parseGedcom(txt) {
+  const indi = {}, fam = {}; let cur = null, kind = null, sub = null;
+  for (const ln of txt.split(/\r?\n/)) {
+    const m = ln.match(/^\s*(\d+)\s+(@[^@]+@)?\s*(\S+)\s?(.*)$/); if (!m) continue;
+    const lv = +m[1], xref = m[2], tag = m[3], val = (m[4] || '').trim();
+    if (lv === 0) { cur = null; if (xref && tag === 'INDI') { cur = indi[xref] = { id: xref, famc: [], fams: [] }; kind = 'I'; } else if (xref && tag === 'FAM') { cur = fam[xref] = { chil: [] }; kind = 'F'; } continue; }
+    if (!cur) continue;
+    if (lv === 1) {
+      sub = tag;
+      if (kind === 'I') { if (tag === 'NAME' && cur.name == null) cur.name = val; else if (tag === 'SEX') cur.sex = val; else if (tag === 'DEAT') cur.dead = true; }
+      else { if (tag === 'HUSB') cur.husb = val; else if (tag === 'WIFE') cur.wife = val; else if (tag === 'CHIL') cur.chil.push(val); }
+    } else if (lv === 2 && kind === 'I') {
+      if (sub === 'NAME' && tag === 'GIVN' && cur.givn == null) cur.givn = val;
+      if (sub === 'NAME' && tag === 'SURN' && cur.surn == null) cur.surn = val;
+      if (sub === 'BIRT' && tag === 'DATE') cur.birth = val;
+      if (sub === 'DEAT' && tag === 'DATE') cur.death = val;
+    }
+  }
+  return { indi, fam };
+}
+const gGiven = i => (i.givn != null ? i.givn : String(i.name || '').replace(/\/[^/]*\//, '')).replace(/\s+/g, ' ').trim();
+const gSurn = i => (i.surn != null ? i.surn : (String(i.name || '').match(/\/([^/]*)\//) || [])[1] || '').trim();
+const gUnknown = i => !gGiven(i) || /^(غير معروف|غير معروفة|unknown|\?)$/i.test(gGiven(i));
+function gedToPeople(g, skipUnknown) {
+  const idOf = x => 'g' + String(x).replace(/[^\w]/g, '');
+  const keep = new Set(Object.values(g.indi).filter(i => !(skipUnknown && gUnknown(i))).map(i => i.id));
+  const M = new Map(); let at = 0;
+  for (const i of Object.values(g.indi)) if (keep.has(i.id)) M.set(i.id, { id: idOf(i.id), name: '', gender: i.sex === 'F' ? 'f' : 'm', fatherId: null, motherId: null, family: gSurn(i), spouses: [], at: at++, birth: i.birth || '', death: i.death || '', deceased: !!(i.dead || i.death), _g: gGiven(i) || 'غير معروف' });
+  for (const f of Object.values(g.fam)) {
+    const h = keep.has(f.husb) ? f.husb : null, w = keep.has(f.wife) ? f.wife : null;
+    if (h && w) { M.get(h).spouses.push(idOf(w)); M.get(w).spouses.push(idOf(h)); }
+    for (const c of f.chil) if (M.has(c)) { const p = M.get(c); if (h) p.fatherId = idOf(h); if (w) p.motherId = idOf(w); }
+  }
+  // «سعد خليفه احمد» مع وجود الأب في الشجرة ← الاسم الأول فقط، والنسب يُبنى من الروابط
+  for (const p of M.values()) { const ch = parse(p._g).chain; p.name = p.fatherId && ch.length > 1 ? ch[0] : p._g; delete p._g; }
+  return [...M.values()];
+}
+function importGedcom(txt) {
+  let g; try { g = parseGedcom(txt); } catch (e) { return toast('تعذّر قراءة الملف'); }
+  const all = Object.values(g.indi), n = all.length, fams = Object.keys(g.fam).length;
+  if (!n) return toast('لا يوجد أشخاص في الملف');
+  const unk = all.filter(gUnknown).length, males = all.filter(i => i.sex === 'M').length;
+  sheet(`<h2>استيراد شجرة من ملف GEDCOM</h2>
+  <div class="stats" style="margin-top:12px"><div class="stat"><b>${num(n)}</b><span>شخصاً</span></div><div class="stat"><b>${num(fams)}</b><span>أسرة</span></div><div class="stat"><b>${num(males)}</b><span>ذكور</span></div><div class="stat"><b>${num(n - males)}</b><span>إناث</span></div></div>
+  ${unk ? `<label class="chk" style="margin-top:16px"><input type="checkbox" id="gsu" checked> تجاهل ${num(unk)} من الأسماء «غير معروف»</label>` : ''}
+  <p class="muted">تُنقل الأسماء والروابط والجنس وتواريخ الميلاد والوفاة. الصور لا تُنقل، وتقدر تضيفها من صفحة كل شخص.</p>
+  ${S.P.size ? `<p class="warn">الشجرة فيها ${num(S.P.size)} شخصاً حالياً. الاستيراد يضيف الجدد فوقهم، وقد يتكرر بعض الأشخاص.</p>` : ''}
+  <button class="btn block" id="ggo">استيراد ${num(n)} شخصاً</button>`, 'form');
+  $('#ggo').addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = 'جارٍ الاستيراد…'; await writePeople(gedToPeople(g, $('#gsu') ? $('#gsu').checked : false), {}); closeSheet(); });
 }
 function exportData() {
   const data = { app: 'family-tree', exportedAt: new Date().toISOString(), settings: { title: S.tree.title, rootId: S.tree.rootId }, people: [...S.base.values()] };
