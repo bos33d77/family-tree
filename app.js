@@ -631,7 +631,7 @@ function fQuick(kind, p) {
       else { ops.push({ op: 'patch', id: p.id, data: { [kind === 'father' ? 'fatherId' : 'motherId']: sid } }); const other = P(kind === 'father' ? p.motherId : p.fatherId); if (other) ops.push({ op: 'spouse', a: other.id, b: sid }); }
     }
     e.target.disabled = true;
-    if (await submit(ops, 'إضافة ' + t)) closeSheet(); else e.target.disabled = false;
+    if (await submit(ops, 'إضافة ' + t)) { if (kind === 'spouse') { const sid = ops.find(o => o.op === 'spouse').b; setTimeout(() => afterSpouse(P(p.id) || p, sid, true), 300); } else closeSheet(); } else e.target.disabled = false;
   });
 }
 
@@ -912,18 +912,23 @@ function fChild(p, gd0) {
 function fQuickEdit(added, parentId) { fKids(added.map(x => P(x.id) || x), parentId, true); }
 function fManageKids(p) { fKids(S.kidsOf.get(p.id) || [], p.id, false); }
 function fKids(rows, parentId, justAdded) {
-  const par = P(parentId), side = fem(par) ? 'motherId' : 'fatherId';
+  const par = P(parentId), side = fem(par) ? 'motherId' : 'fatherId', other = fem(par) ? 'fatherId' : 'motherId', oT = fem(par) ? 'الأب' : 'الأم';
+  const sps = (par.spouses || []).map(P).filter(Boolean);
+  const oSel = (val, cls) => `<select class="in ${cls}">${sps.map(s => `<option value="${esc(s.id)}" ${val === s.id ? 'selected' : ''}>${esc(nasab(s, 1))}</option>`).join('')}<option value="" ${!val || !sps.some(s => s.id === val) ? 'selected' : ''}>${oT} غير محدد</option></select>`;
   if (!rows.length) return openCard(parentId);
   sheet(`<h2>${justAdded ? 'تمت الإضافة ✓' : 'تعديل أبناء ' + esc(nasab(par, 1))}</h2><p class="muted">${justAdded ? 'راجع بيانات كل واحد وعدّل ما تحتاج، أو اضغط «تم».' : 'صحّح الأسماء أو الجنس أو حالة الوفاة، أو أزل من أُضيف بالخطأ.'}</p>
+  ${sps.length ? `<label>تعيين ${oT} لكل الأبناء</label><select class="in" id="qall"><option value="">— اختر —</option>${sps.map(s => `<option value="${esc(s.id)}">${esc(nasab(s, 1))}</option>`).join('')}</select>` : ''}
   <div class="qlist">${rows.map((x, i) => { const hasKids = (S.kidsOf.get(x.id) || []).length > 0; return `<div class="qrow ${fem(x) ? 'f' : 'm'}" data-i="${i}">
     <input class="in qn" value="${esc(x.name)}" aria-label="الاسم">
     <div class="row" style="margin-top:8px">${seg('qg' + i, [['m', 'ذكر'], ['f', 'أنثى']], x.gender)}
     <label class="chk" style="margin:0"><input type="checkbox" class="qd" ${x.deceased ? 'checked' : ''}> متوفى</label></div>
     <input class="in qb" value="${esc(x.birth || '')}" placeholder="الميلاد (اختياري)" style="margin-top:8px">
+    ${sps.length ? `<div style="margin-top:8px"><small class="muted">${oT}</small>${oSel(x[other], 'qo')}</div>` : ''}
     <div class="row qact" style="margin-top:8px">${seg('qa' + i, [['keep', 'إبقاء'], ['unlink', 'ليس من أبنائه'], ...(hasKids ? [] : [['del', 'حذف نهائياً']])], 'keep')}</div>
     ${hasKids ? '<p class="muted" style="font-size:13px;margin:6px 0 0">لديه أبناء، فلا يُحذف نهائياً. يمكنك فك ربطه فقط.</p>' : ''}</div>`; }).join('')}</div>
   <div class="row"><button class="btn" id="qok">حفظ التعديلات</button><button class="btn alt" data-open="${esc(parentId)}">${justAdded ? 'تم' : 'إلغاء'}</button></div>`, 'form');
   const gs = rows.map(x => x.gender), acts = rows.map(() => 'keep');
+  const qa = $('#qall'); if (qa) qa.addEventListener('change', () => { if (qa.value) document.querySelectorAll('.qo').forEach(s => (s.value = qa.value)); });
   const label = () => { const n = acts.filter(x => x !== 'keep').length; $('#qok').textContent = n ? `حفظ التعديلات (${num(n)} إزالة)` : 'حفظ التعديلات'; };
   rows.forEach((x, i) => {
     const row = () => document.querySelector(`.qrow[data-i="${i}"]`);
@@ -936,6 +941,7 @@ function fKids(rows, parentId, justAdded) {
       const i = +r.dataset.i, x = P(rows[i].id) || rows[i];
       if (acts[i] === 'del') { ops.push({ op: 'del', id: x.id }); return; }
       const d = { name: r.querySelector('.qn').value.trim() || x.name, gender: gs[i], deceased: r.querySelector('.qd').checked, birth: r.querySelector('.qb').value.trim() };
+      const qo = r.querySelector('.qo'); if (qo) d[other] = qo.value || null;
       if (acts[i] === 'unlink') d[side] = null;
       const ch = {}; for (const k in d) if ((d[k] ?? '') !== (x[k] ?? '')) ch[k] = d[k];
       if (Object.keys(ch).length) ops.push({ op: 'patch', id: x.id, data: ch });
@@ -945,6 +951,28 @@ function fKids(rows, parentId, justAdded) {
     if (dels) return fConfirm(`حذف ${num(dels)} نهائياً من الشجرة وحفظ باقي التعديلات؟`, 'نعم، احفظ', async () => { if (await submit(ops, 'تعديل الأبناء')) openCard(parentId); });
     if (await submit(ops, 'تعديل الأبناء')) openCard(parentId);
   });
+}
+function orphanKids(p, sid) {
+  const pSide = fem(p) ? 'motherId' : 'fatherId', sSide = fem(p) ? 'fatherId' : 'motherId';
+  const a1 = (S.kidsOf.get(p.id) || []).filter(k => !k[sSide] || !S.P.has(k[sSide])).map(k => ({ k, set: { [sSide]: sid } }));
+  const a2 = (S.kidsOf.get(sid) || []).filter(k => !k[pSide] || !S.P.has(k[pSide])).map(k => ({ k, set: { [pSide]: p.id } }));
+  return [...a1, ...a2];
+}
+function fLinkKids(p, sid, list) {
+  const sp = P(sid), only = (p.spouses || []).filter(x => S.P.has(x)).length <= 1;
+  sheet(`<h2>ربط الأبناء</h2><p class="muted">هؤلاء أبناء ${esc(shown(p))} أو ${esc(shown(sp))} وأحد والديهم غير محدد. حدد من هم أبناؤهما معاً:</p>
+  <div class="list" style="margin-top:10px">${list.map((x, i) => `<label class="li chk" style="margin:0"><input type="checkbox" class="lkk" data-i="${i}" ${only ? 'checked' : ''}>${av(x.k, 34)}<span><b>${esc(nasab(x.k, 1))}</b></span></label>`).join('')}</div>
+  <div class="row"><button class="btn" id="lkok">ربط المحدّدين</button><button class="btn alt" data-open="${esc(p.id)}">تخطي</button></div>`, 'form');
+  $('#lkok').addEventListener('click', async () => {
+    const ops = [...document.querySelectorAll('.lkk')].filter(c => c.checked).map(c => { const x = list[+c.dataset.i]; return { op: 'patch', id: x.k.id, data: x.set }; });
+    if (!ops.length) return openCard(p.id);
+    if (await submit(ops, 'ربط الأبناء')) openCard(p.id);
+  });
+}
+async function afterSpouse(p, sid, closeOnly) {
+  const list = orphanKids(p, sid);
+  if (list.length) return fLinkKids(p, sid, list);
+  closeOnly ? closeSheet() : openCard(p.id);
 }
 function fLink(p, kind) {
   const gd = kind === 'father' ? 'm' : kind === 'mother' ? 'f' : fem(p) ? 'm' : 'f';
@@ -958,7 +986,7 @@ function fLink(p, kind) {
     if (sid === p.id) return toast('لا يمكن ربط الشخص بنفسه');
     if (kind === 'spouse') ops.push({ op: 'spouse', a: p.id, b: sid });
     else { ops.push({ op: 'patch', id: p.id, data: { [kind === 'father' ? 'fatherId' : 'motherId']: sid } }); const other = P(kind === 'father' ? p.motherId : p.fatherId); if (other) ops.push({ op: 'spouse', a: other.id, b: sid }); }
-    if (await submit(ops, t)) openCard(p.id);
+    if (await submit(ops, t)) { if (kind === 'spouse') setTimeout(() => afterSpouse(P(p.id) || p, sid, false), 300); else openCard(p.id); }
   });
 }
 function readPhoto(file) { return new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const s = 220, c = document.createElement('canvas'); c.width = c.height = s; const m = Math.min(img.width, img.height); c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, s, s); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.8)); }; img.onerror = rej; img.src = u; }); }
