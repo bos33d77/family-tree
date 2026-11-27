@@ -1,0 +1,187 @@
+/* هوية التطبيق: أخضر النخل، ذهبي التمر، أزرق للرجال ووردي للنساء */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f7f6f1,#0e1814);--card:light-dark(#fff,#15231d);--ink:light-dark(#18261f,#e6eee9);
+  --mut:light-dark(#5d6d64,#9fb2a7);--line:light-dark(#d8d2c2,#2b3d34);--g:light-dark(#1e4a3a,#163a2c);
+  --g2:light-dark(#1e4a3a,#86c9a9);--gold:light-dark(#a8741c,#d9a548);--m:#2f7fa8;--f:#c2577a;
+  --soft:light-dark(#eef2ec,#1b2b24);--shadow:0 6px 24px rgba(15,40,30,.12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",Tahoma,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:var(--g2)}
+.splash{min-height:100vh;display:grid;place-content:center;justify-items:center;font:700 24px "Reem Kufi",sans-serif;color:var(--g2)}
+.splash img{border-radius:22px}
+
+/* الهيدر */
+header.top{background:var(--g);color:#fff;padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px) 16px}
+header.top .t{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font:700 clamp(24px,6vw,38px)/1.15 "Reem Kufi",sans-serif;margin:0;text-wrap:balance}
+.sub{opacity:.85;font-size:15px}
+.pill{font-size:13px;background:rgba(255,255,255,.15);border-radius:99px;padding:3px 12px}
+.ban{margin:0;padding:10px max(5vw,16px);background:var(--soft);font-size:14px;color:var(--mut);border-bottom:1px solid var(--line)}
+main{max-width:900px;margin:0 auto;padding:16px max(4vw,14px) calc(110px + env(safe-area-inset-bottom))}
+.muted{color:var(--mut)}.pad{padding:20px 4px}
+.sec{font:600 19px "Reem Kufi",sans-serif;margin:26px 0 8px;color:var(--g2)}
+.sec:first-child{margin-top:4px}
+
+/* حقول وأزرار */
+.in{width:100%;font:inherit;font-size:16px;min-height:46px;padding:10px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+.in:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--gold) 60%,transparent);outline-offset:1px}
+textarea.in{resize:vertical;line-height:1.7}
+select.in{appearance:auto}
+label{display:block;margin:14px 0 6px;font-weight:500}
+label small{color:var(--mut);font-weight:400}
+.btn{min-height:48px;padding:10px 20px;border:0;border-radius:12px;background:var(--g);color:#fff;font-weight:700;margin-top:16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.btn.alt{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.red{background:#a8322d}.btn.wa{background:#1f8f4e}
+.btn.block{width:100%}
+.btn:disabled{opacity:.6}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:transparent;padding:8px 16px;min-height:42px}
+.seg button[aria-pressed=true]{background:var(--g);color:#fff}
+.chk{display:flex;gap:10px;align-items:center;font-weight:400}
+.chk input{width:22px;height:22px;accent-color:var(--g);flex:none}
+
+/* الصور الرمزية */
+.av{display:inline-grid;place-items:center;flex:none;border-radius:50%;overflow:hidden;background:var(--soft);border:2.5px solid var(--m)}
+.av.f{border-color:var(--f)}.av img{width:100%;height:100%;object-fit:cover}
+.av svg{width:78%;height:78%;fill:light-dark(#b9c3bd,#5a6b62)}.av .hair{fill:light-dark(#9aa7a0,#71847a)}
+
+/* البحث والأدوات */
+.srch{position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0 10px}
+.tools{display:flex;gap:8px;margin:2px 0 10px;flex-wrap:wrap;align-items:center}
+.tools .sp{flex:1}
+.chipbtn{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:6px 14px;font-size:14px;min-height:38px}
+.branch{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--soft);border-radius:12px;padding:8px 12px;margin-bottom:10px}
+
+/* الشجرة كقائمة */
+.tr{list-style:none;margin:0;padding:0}
+.tr .tr{margin-inline-start:19px;padding-inline-start:16px;border-inline-start:2px solid var(--line)}
+.tr .tr>li{position:relative}
+.tr .tr>li::before{content:"";position:absolute;inset-inline-start:-16px;top:32px;width:14px;border-top:2px solid var(--line)}
+.node{display:flex;align-items:center;gap:6px;padding:4px 0}
+.tog,.tog0{width:38px;height:38px;flex:none;border-radius:50%;border:1.5px solid var(--line);background:var(--card);font-size:20px;line-height:1}
+.tog0{border:0;background:none}
+.who{display:flex;align-items:center;gap:10px;flex:1;text-align:start;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:6px 10px;min-height:58px}
+.who b{display:block;font-weight:700}.who small{display:block;color:var(--mut);font-size:13px;line-height:1.4}
+.node.pend .who{border-style:dashed;border-color:var(--gold)}
+.rip{font-style:normal;font-weight:400;font-size:13px;color:var(--mut)}
+.cnt{flex:none;font-size:13px;color:var(--gold);font-weight:700;min-width:30px;text-align:center}
+.grp{font-size:13px;color:var(--gold);padding:8px 0 2px}.tr .tr>li.grp::before{display:none}
+
+/* الشجرة كرسم */
+.chart{position:relative;height:calc(100vh - 290px);min-height:380px;border:1px solid var(--line);border-radius:18px;background:
+  radial-gradient(circle,var(--line) 1px,transparent 1.2px) 0 0/22px 22px,var(--card);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.chart svg:active{cursor:grabbing}
+.zoom{position:absolute;inset-inline-start:10px;bottom:10px;display:grid;gap:6px}
+.zoom button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:20px;box-shadow:var(--shadow)}
+.cn rect.box{fill:var(--card);stroke:var(--m);stroke-width:2}
+.cn.f rect.box{stroke:var(--f)}
+.cn.pend rect.box{stroke:var(--gold);stroke-dasharray:6 4}
+.cn text{fill:var(--ink);font-family:"IBM Plex Sans Arabic",sans-serif}
+.cn .nm{font-size:15px;font-weight:700}.cn .s2{font-size:11.5px;fill:var(--mut)}
+.cn .avc{fill:var(--soft)}.cn .sil{fill:light-dark(#b9c3bd,#5a6b62)}
+.cn .tg circle{fill:var(--g);stroke:var(--card);stroke-width:2}.cn .tg text{fill:#fff;font-size:16px;font-weight:700}
+.edge{fill:none;stroke:var(--line);stroke-width:2}
+.cnt-b{fill:var(--gold);font-size:11px;font-weight:700}
+
+/* القوائم */
+.list{display:grid;gap:8px}
+.li{display:flex;gap:10px;align-items:center;text-align:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;min-height:58px;width:100%}
+.li small{display:block;color:var(--mut);font-size:13px}
+.li .end{margin-inline-start:auto}
+.empty{text-align:center;padding:40px 10px}
+
+/* شريط التنقل والزر العائم */
+nav.tabs{position:fixed;inset:auto 0 0;z-index:20;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav.tabs button{flex:1;max-width:120px;border:0;background:none;display:grid;justify-items:center;gap:2px;font-size:13px;padding:6px 2px;border-radius:12px;position:relative;color:var(--mut)}
+nav.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs button[aria-current=page]{color:var(--g2);background:var(--soft);font-weight:700}
+.bdg{position:absolute;top:2px;inset-inline-end:22%;background:#c2412d;color:#fff;border-radius:99px;font-size:11px;min-width:18px;padding:0 5px;line-height:18px}
+.fab{position:fixed;z-index:21;inset-inline-end:max(18px,calc(50vw - 430px));bottom:calc(84px + env(safe-area-inset-bottom));width:62px;height:62px;border-radius:20px;border:0;background:var(--gold);color:#fff;box-shadow:0 10px 26px rgba(120,80,10,.35);display:grid;place-items:center}
+.fab svg{width:30px;height:30px;stroke:#fff;stroke-width:2.4;fill:none;stroke-linecap:round}
+
+/* النافذة السفلية */
+.sh{position:fixed;inset:0;z-index:30}.sh[hidden]{display:none}
+.sh .bd{position:absolute;inset:0;background:rgba(0,0,0,.42)}
+.pn{position:absolute;inset:auto 0 0;max-height:92vh;overflow:auto;background:var(--bg);border-radius:22px 22px 0 0;padding:14px max(4vw,16px) calc(26px + env(safe-area-inset-bottom));max-width:780px;margin:0 auto;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(30px);opacity:.6}}
+.pn .x{float:inline-end;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:6px 14px;min-height:40px;position:relative;z-index:2}
+.pn h2{font:700 22px/1.35 "Reem Kufi",sans-serif;margin:6px 0 4px}
+
+/* صفحة الشخص */
+.hero{margin:-14px calc(-1*max(4vw,16px)) 0;padding:28px max(4vw,16px) 22px;background:linear-gradient(170deg,var(--g),color-mix(in srgb,var(--g) 70%,#000));color:#fff;text-align:center;border-radius:22px 22px 0 0}
+.hero .av{border-width:4px;box-shadow:0 0 0 4px rgba(255,255,255,.18)}
+.hero h2{margin-top:12px;color:#fff}
+.hero .badges{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.hero .badges span{background:rgba(255,255,255,.16);border-radius:99px;padding:2px 12px;font-size:13px}
+.note{background:var(--soft);border-radius:12px;padding:10px 14px}
+.pendtag{color:var(--gold);font-weight:700;margin:4px 0 0}
+.timeline{list-style:none;margin:16px 0 0;padding:0;border-inline-start:2px solid var(--line);margin-inline-start:8px}
+.timeline li{position:relative;padding:4px 18px 12px}
+.timeline li::before{content:"";position:absolute;inset-inline-start:-7px;top:10px;width:12px;height:12px;border-radius:50%;background:var(--gold)}
+.timeline b{display:block}.timeline span{color:var(--mut);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:4px 12px 4px 4px;min-height:44px}
+.chip.add{border-style:dashed;color:var(--mut);padding:4px 14px}
+.h3{font-weight:700;margin:20px 0 8px;font-size:15px;color:var(--mut)}
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:22px}
+.acts button{min-height:46px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px}
+.acts .dz{color:#b3352f}
+
+/* معاينة الإضافة الذكية */
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+.st{border-radius:99px;padding:4px 12px;font-size:14px;border:1.5px solid var(--line)}
+.st.old{background:var(--soft);border-color:var(--g2)}.st.new{border-style:dashed;border-color:var(--gold)}
+.sep{color:var(--mut)}
+.pv{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-top:12px}
+.pv p{margin:4px 0}.warn{color:#b3352f}
+.opts{display:grid;gap:6px;margin-top:6px}
+.opts button{display:flex;gap:8px;align-items:center;text-align:start;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:6px 10px;min-height:44px}
+
+/* القرابة */
+.res{background:var(--g);color:#fff;border-radius:18px;padding:20px;margin-top:18px}
+.res .big{font:700 clamp(22px,5vw,30px)/1.4 "Reem Kufi",sans-serif;margin:0}
+.res p{margin:8px 0 0;opacity:.9}
+.path{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.path span{background:rgba(255,255,255,.15);border-radius:99px;padding:3px 10px;font-size:14px}
+
+/* الإحصائيات والبطاقات */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,45%),1fr));gap:10px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stat b{display:block;font:700 28px "Reem Kufi",sans-serif;color:var(--g2)}
+.stat span{font-size:14px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px}
+.card ul{margin:6px 0;padding-inline-start:20px}
+.link{direction:ltr;text-align:left;font-size:13px;word-break:break-all;background:var(--soft);border-radius:10px;padding:8px 10px;margin:8px 0}
+.role{font-size:12px;border-radius:99px;padding:2px 10px;background:var(--soft);color:var(--g2);font-weight:700}
+
+/* الدخول والصفحة الرئيسية */
+.auth{min-height:100vh;display:grid;align-content:start;justify-items:center;padding:0 0 calc(32px + env(safe-area-inset-bottom));text-align:center}
+.auth .hd{width:100%;background:var(--g);padding:calc(48px + env(safe-area-inset-top)) 24px 80px}
+.auth .box{width:min(420px,calc(100% - 40px));background:var(--card);border-radius:24px;padding:24px 20px;box-shadow:var(--shadow);text-align:start;margin-top:-56px}
+.auth h1{color:#fff;margin:14px 0 6px}
+.auth .lead{color:rgba(255,255,255,.88);margin:0 auto;max-width:340px}
+.auth .gbtn{width:100%;background:#fff;color:#1f1f1f;border:1px solid #dadce0}
+.or{display:flex;align-items:center;gap:10px;color:var(--mut);margin:18px 0 4px;font-size:14px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.priv{font-size:13px;color:var(--mut);margin-top:16px}
+
+#toast{position:fixed;bottom:calc(160px + env(safe-area-inset-bottom));inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;z-index:40;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+#toast.on{opacity:1;transform:none}
+#print{display:none}
+@media(prefers-reduced-motion:reduce){#toast,.pn{transition:none;animation:none}}
+
+/* الطباعة وحفظ PDF */
+@media print{
+  @page{size:landscape;margin:10mm}
+  body>*:not(#print){display:none!important}
+  #print{display:block;color:#000}
+  #print h1{font:700 26px "Reem Kufi",sans-serif;text-align:center;margin:0 0 8px;color:#1e4a3a}
+  #print p{text-align:center;margin:0 0 10px;color:#555}
+  #print svg{width:100%;height:auto;max-height:175mm}
+  #print .cn rect.box{fill:#fff}#print .cn text{fill:#111}#print .edge{stroke:#999}
+}
+.lnk{border:0;background:none;color:var(--g2);text-decoration:underline;padding:6px 0;min-height:40px}
