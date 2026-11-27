@@ -1,5 +1,5 @@
 // يحفظ ملفات التطبيق ليفتح بسرعة وبدون إنترنت. غيّر الرقم عند كل تحديث.
-const CACHE = 'family-tree-v1';
+const CACHE = 'family-tree-v2';
 const FILES = ['./', './index.html', './styles.css', './app.js', './fb.js', './firebase-config.js', './manifest.webmanifest', './icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

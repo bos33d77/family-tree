@@ -370,7 +370,7 @@ function renderTree(force) {
 }
 function vTree() {
   return `<div class="srch"><input id="q" class="in" type="search" placeholder="ابحث بالاسم أو النسب، مثل: سعد خليفة" value="${esc(ui.q)}"></div>
-  <div class="tools">${seg('vw', [['list', 'قائمة'], ['chart', 'رسم']], ui.view)}<span class="sp"></span><button class="chipbtn" data-act="expall">توسيع الكل</button><button class="chipbtn" data-act="colall">طيّ</button></div><div id="tv">${treeBody()}</div>`;
+  <div class="tools">${seg('vw', [['list', 'قائمة'], ['chart', 'رسم']], ui.view)}<span class="legend"><i class="lm"></i>ذكر <i class="lf"></i>أنثى <i class="ld"></i>متوفى</span><span class="sp"></span><button class="chipbtn" data-act="expall">توسيع الكل</button><button class="chipbtn" data-act="colall">طيّ</button></div><div id="tv">${treeBody()}</div>`;
 }
 function treeBody() {
   if (!S.loaded) return '<p class="muted pad">جارٍ تحميل الشجرة…</p>';
@@ -392,7 +392,7 @@ function treeBody() {
 function treeHTML(p, path) {
   const ks = (S.kidsOf.get(p.id) || []).filter(k => !path.has(k.id)), open = ui.exp.has(p.id), n = dc(p.id);
   const sp = (p.spouses || []).map(s => P(s)).filter(Boolean);
-  let h = `<li><div class="node${p.pending ? ' pend' : ''}">${ks.length ? `<button class="tog" data-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${open ? 'طي' : 'توسيع'}">${open ? '−' : '+'}</button>` : '<span class="tog0"></span>'}<button class="who" data-open="${esc(p.id)}">${av(p, 44)}<span><b>${esc(shown(p) + (!path.size && famOf(p) && !hid(p) ? ' ' + famOf(p) : ''))}${p.deceased ? ` <i class="rip">${g(p, 'رحمه الله', 'رحمها الله')}</i>` : ''}</b>${sp.length ? `<small>${g(p, 'زوجته', 'زوجها')}: ${sp.map(s => esc(shown(s) + (famOf(s) && famOf(s) !== famOf(p) ? ' ' + famOf(s) : ''))).join('، ')}</small>` : ''}</span></button>${n ? `<span class="cnt" title="عدد الذرية">${num(n)}</span>` : ''}</div>`;
+  let h = `<li><div class="node${p.pending ? ' pend' : ''}">${ks.length ? `<button class="tog" data-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${open ? 'طي' : 'توسيع'}">${open ? '−' : '+'}</button>` : '<span class="tog0"></span>'}<button class="who ${fem(p) ? 'f' : 'm'}${p.deceased ? ' dead' : ''}" data-open="${esc(p.id)}">${av(p, 44)}<span><b>${esc(shown(p) + (!path.size && famOf(p) && !hid(p) ? ' ' + famOf(p) : ''))}${p.deceased ? ` <i class="rip">${g(p, 'رحمه الله', 'رحمها الله')}</i>` : ''}</b>${sp.length ? `<small>${g(p, 'زوجته', 'زوجها')}: ${sp.map(s => esc(shown(s) + (famOf(s) && famOf(s) !== famOf(p) ? ' ' + famOf(s) : ''))).join('، ')}</small>` : ''}</span></button>${n ? `<span class="cnt" title="عدد الذرية">${num(n)}</span>` : ''}</div>`;
   if (open && ks.length) {
     const np = new Set(path).add(p.id), ok = fem(p) ? 'fatherId' : 'motherId', gr = new Map();
     for (const k of ks) { const x = S.P.has(k[ok]) ? k[ok] : ''; if (!gr.has(x)) gr.set(x, []); gr.get(x).push(k); }
@@ -426,7 +426,7 @@ function chartSVG(root, lay) {
     const p = n.p, ph = photoOf(p), x0 = n.x - CW / 2;
     const sp = (p.spouses || []).map(s => P(s)).filter(Boolean).map(s => shown(s)).join('، ');
     const line2 = sp ? g(p, 'زوجته: ', 'زوجها: ') + sp : (p.deceased ? g(p, 'رحمه الله', 'رحمها الله') : (famOf(p) || ''));
-    nd += `<g class="cn ${fem(p) ? 'f' : 'm'}${p.pending ? ' pend' : ''}" data-open="${esc(p.id)}" transform="translate(${x0},${n.y})"><rect class="box" width="${CW}" height="${CH}" rx="14"/>
+    nd += `<g class="cn ${fem(p) ? 'f' : 'm'}${p.deceased ? ' dead' : ''}${p.pending ? ' pend' : ''}" data-open="${esc(p.id)}" transform="translate(${x0},${n.y})"><rect class="box" width="${CW}" height="${CH}" rx="14"/>
     <circle class="avc" cx="${CW - 28}" cy="${CH / 2}" r="19"/>${ph ? `<image href="${esc(ph)}" x="${CW - 47}" y="${CH / 2 - 19}" width="38" height="38" clip-path="url(#cc)" preserveAspectRatio="xMidYMid slice"/>` : `<g class="sil" transform="translate(${CW - 41},${CH / 2 - 13})"><circle cx="13" cy="9" r="5"/><path d="M3 26c1-6 5-9 10-9s9 3 10 9z"/></g>`}
     <text class="nm" x="${CW - 54}" y="${CH / 2 - 3}" text-anchor="start">${esc(cut(shown(p), 12))}</text><text class="s2" x="${CW - 54}" y="${CH / 2 + 16}" text-anchor="start">${esc(cut(line2, 18))}</text>
     ${n.has ? `<g class="tg" data-tog="${esc(p.id)}"><circle cx="${CW / 2}" cy="${CH}" r="12"/><text x="${CW / 2}" y="${CH + 5.5}" text-anchor="middle">${n.open ? '−' : '+'}</text></g>${!n.open ? `<text class="cnt-b" x="12" y="17" text-anchor="end">${num(dc(p.id))}</text>` : ''}` : ''}</g>`;
@@ -587,7 +587,7 @@ function exportData() {
 /* ================= النافذة السفلية: صفحة الشخص والنماذج ================= */
 function sheet(html, kind) { $('#shc').innerHTML = html; $('#sh').hidden = false; ui.sheet = kind; $('.pn').scrollTop = 0; }
 function closeSheet() { const s = $('#sh'); if (s) s.hidden = true; ui.sheet = null; ui.cardId = null; }
-const chip = (x, ref) => `<button class="chip" data-open="${esc(x.id)}">${av(x, 32)}<span>${esc(shown(x))}${famOf(x) && famOf(x) !== famOf(ref) ? ' ' + esc(famOf(x)) : ''}</span></button>`;
+const chip = (x, ref) => `<button class="chip ${fem(x) ? 'f' : 'm'}${x.deceased ? ' dead' : ''}" data-open="${esc(x.id)}">${av(x, 32)}<span>${esc(shown(x))}${famOf(x) && famOf(x) !== famOf(ref) ? ' ' + esc(famOf(x)) : ''}</span></button>`;
 function openCard(id) {
   const p = P(id); if (!p) return closeSheet();
   ui.cardId = id; const w = canW();
@@ -597,7 +597,7 @@ function openCard(id) {
   for (const k of ks) { const x = S.P.has(k[ok]) ? k[ok] : ''; if (!gr.has(x)) gr.set(x, []); gr.get(x).push(k); }
   const addc = (act, t) => (w ? `<button class="chip add" data-act="${act}" data-id="${esc(id)}">+ ${t}</button>` : '');
   const badges = [p.deceased && g(p, 'رحمه الله', 'رحمها الله'), famOf(p) && 'عائلة ' + famOf(p), dc(id) && 'الذرية: ' + num(dc(id))].filter(Boolean);
-  let h = `<div class="hero">${av(p, 128)}<h2>${esc(nasab(p, 4))}</h2><div class="badges">${badges.map(b => `<span>${esc(b)}</span>`).join('')}</div>${p.pending ? '<p class="pendtag" style="color:#f3d18a">بانتظار موافقة المشرف</p>' : ''}</div>`;
+  let h = `<div class="hero ${fem(p) ? 'f' : 'm'}${p.deceased ? ' dead' : ''}">${av(p, 128)}<h2>${esc(nasab(p, 4))}</h2><div class="badges">${badges.map(b => `<span>${esc(b)}</span>`).join('')}</div>${p.pending ? '<p class="pendtag" style="color:#f3d18a">بانتظار موافقة المشرف</p>' : ''}</div>`;
   const tl = [];
   if (p.birth) tl.push(['الميلاد', p.birth]);
   for (const s of sp) tl.push([g(p, 'الزواج من ', 'الزواج من ') + shown(s), famOf(s) && famOf(s) !== famOf(p) ? 'من عائلة ' + famOf(s) : '']);
@@ -611,7 +611,7 @@ function openCard(id) {
   h += `<div class="h3">الأبناء والبنات${ks.length ? ' (' + num(ks.length) + ')' : ''}</div>`;
   for (const [x, arr] of gr) { if (gr.size > 1) h += `<p class="muted" style="margin:8px 0 4px">من ${esc(x ? shown(P(x)) : 'غير محدد')}</p>`; h += `<div class="chips">${arr.map(k => chip(k, p)).join('')}</div>`; }
   h += `<div class="chips" style="margin-top:8px">${addc('child-m', 'ابن')}${addc('child-f', 'بنت')}</div>`;
-  h += `<div class="acts">${w ? `<button data-act="edit" data-id="${esc(id)}">تعديل البيانات والصورة</button>` : ''}<button data-act="branch" data-id="${esc(id)}">عرض فرعه في الشجرة</button><button data-act="relwith" data-id="${esc(id)}">صلة القرابة معه</button>${isAdmin() && p.gender === 'm' ? `<button data-act="setroot" data-id="${esc(id)}">جعله أصل الشجرة</button>` : ''}${w ? `<button class="dz" data-act="del" data-id="${esc(id)}">حذف</button>` : ''}</div>`;
+  h += `<div class="acts">${w ? `<button data-act="edit" data-id="${esc(id)}">تعديل البيانات والصورة</button>` : ''}<button data-act="branch" data-id="${esc(id)}">عرض فرعه في الشجرة</button><button data-act="relwith" data-id="${esc(id)}">صلة القرابة معه</button>${isAdmin() && p.gender === 'm' ? `<button data-act="setroot" data-id="${esc(id)}">جعله أصل الشجرة</button>` : ''}${w ? `<button data-act="dead" data-id="${esc(id)}">${p.deceased ? 'إلغاء تحديد الوفاة' : 'تحديد كمتوفى'}</button>` : ''}${w ? `<button class="dz" data-act="del" data-id="${esc(id)}">حذف</button>` : ''}</div>`;
   sheet(h, 'card');
 }
 function fSmart() {
@@ -653,7 +653,31 @@ function fChild(p, gd0) {
     const o = $('#co') ? $('#co').value : '', fa = fem(p) ? o || null : p.id, mo = fem(p) ? p.id : o || null;
     const fam = fa && P(fa) ? famOf(P(fa)) : '';
     const ops = ls.map(n => { const d = mk(n, gd, fa, fam); d.motherId = mo; return { op: 'add', id: rid(), data: d }; });
-    if (await submit(ops, 'إضافة أبناء')) { ui.exp.add(p.id); openCard(p.id); renderTree(); }
+    if (await submit(ops, 'إضافة أبناء')) { ui.exp.add(p.id); renderTree(); fQuickEdit(ops.map(o => ({ id: o.id, ...o.data })), p.id); }
+  });
+}
+function fQuickEdit(added, parentId) {
+  const cur = x => P(x.id) || x;
+  const rows = added.map(cur);
+  sheet(`<h2>تمت الإضافة ✓</h2><p class="muted">راجع بيانات كل واحد وعدّل ما تحتاج، أو اضغط «تم».</p>
+  <div class="qlist">${rows.map((x, i) => `<div class="qrow ${fem(x) ? 'f' : 'm'}" data-i="${i}">
+    <input class="in qn" value="${esc(x.name)}" aria-label="الاسم">
+    <div class="row" style="margin-top:8px">${seg('qg' + i, [['m', 'ذكر'], ['f', 'أنثى']], x.gender)}
+    <label class="chk" style="margin:0"><input type="checkbox" class="qd" ${x.deceased ? 'checked' : ''}> متوفى</label></div>
+    <input class="in qb" value="${esc(x.birth || '')}" placeholder="الميلاد (اختياري)" style="margin-top:8px"></div>`).join('')}</div>
+  <div class="row"><button class="btn" id="qok">حفظ التعديلات</button><button class="btn alt" data-open="${esc(parentId)}">تم</button></div>`, 'form');
+  const gs = rows.map(x => x.gender);
+  rows.forEach((x, i) => bindSeg('qg' + i, v => { gs[i] = v; document.querySelector(`.qrow[data-i="${i}"]`).className = 'qrow ' + v; }));
+  $('#qok').addEventListener('click', async () => {
+    const ops = [];
+    document.querySelectorAll('.qrow').forEach(r => {
+      const i = +r.dataset.i, x = cur(rows[i]);
+      const d = { name: r.querySelector('.qn').value.trim() || x.name, gender: gs[i], deceased: r.querySelector('.qd').checked, birth: r.querySelector('.qb').value.trim() };
+      const ch = {}; for (const k in d) if ((d[k] ?? '') !== (x[k] ?? '')) ch[k] = d[k];
+      if (Object.keys(ch).length) ops.push({ op: 'patch', id: x.id, data: ch });
+    });
+    if (!ops.length) return openCard(parentId);
+    if (await submit(ops, 'تعديل بيانات الأبناء')) openCard(parentId);
   });
 }
 function fLink(p, kind) {
@@ -730,6 +754,7 @@ document.addEventListener('click', async e => {
   else if (a === 'spouse' || a === 'father' || a === 'mother') fLink(p, a);
   else if (a === 'edit') fEdit(p);
   else if (a === 'del') fDel(p);
+  else if (a === 'dead') { if (await submit([{ op: 'patch', id: p.id, data: { deceased: !p.deceased } }], (p.deceased ? 'إلغاء وفاة ' : 'وفاة ') + p.name)) openCard(p.id); }
   else if (a === 'branch') { ui.root = p.id; ui.exp.add(p.id); ui.tab = 'tree'; ui.q = ''; ui.cz = null; closeSheet(); renderTree(true); scrollTo(0, 0); }
   else if (a === 'relwith') { ui.rel = [p.id, null]; ui.tab = 'rel'; closeSheet(); renderTree(true); }
   else if (a === 'setroot') saveTree({ rootId: p.id });

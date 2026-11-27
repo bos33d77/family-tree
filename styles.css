@@ -185,3 +185,28 @@ nav.tabs button[aria-current=page]{color:var(--g2);background:var(--soft);font-w
   #print .cn rect.box{fill:#fff}#print .cn text{fill:#111}#print .edge{stroke:#999}
 }
 .lnk{border:0;background:none;color:var(--g2);text-decoration:underline;padding:6px 0;min-height:40px}
+
+/* ألوان الجنس وحالة الوفاة */
+.who.m{background:color-mix(in srgb,var(--m) 9%,var(--card));border-color:color-mix(in srgb,var(--m) 40%,var(--line))}
+.who.f{background:color-mix(in srgb,var(--f) 9%,var(--card));border-color:color-mix(in srgb,var(--f) 40%,var(--line))}
+.who.dead,.chip.dead{background:light-dark(#ecebe7,#202622);border-color:light-dark(#b9b6ad,#4a524d);color:var(--mut)}
+.who.dead .av,.chip.dead .av,.hero.dead .av{filter:grayscale(1);opacity:.8}
+.who.dead b{color:var(--mut)}
+.chip.m{background:color-mix(in srgb,var(--m) 8%,var(--card))}
+.chip.f{background:color-mix(in srgb,var(--f) 8%,var(--card))}
+.cn.m rect.box{fill:color-mix(in srgb,var(--m) 10%,var(--card))}
+.cn.f rect.box{fill:color-mix(in srgb,var(--f) 10%,var(--card))}
+.cn.dead rect.box{fill:light-dark(#ecebe7,#202622);stroke:light-dark(#9a978f,#5c645f)}
+.cn.dead image{filter:grayscale(1)}
+.cn.dead .nm{fill:var(--mut)}
+.hero.f{background:linear-gradient(170deg,#8e3a5a,#5c2238)}
+.hero.dead{background:linear-gradient(170deg,#5d625f,#3a3e3c)}
+.legend{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;border:2px solid}
+.legend .lm{background:color-mix(in srgb,var(--m) 12%,var(--card));border-color:var(--m)}
+.legend .lf{background:color-mix(in srgb,var(--f) 12%,var(--card));border-color:var(--f);margin-inline-start:6px}
+.legend .ld{background:light-dark(#ecebe7,#202622);border-color:#9a978f;margin-inline-start:6px}
+.qlist{display:grid;gap:10px;margin-top:12px}
+.qrow{border:1.5px solid var(--line);border-radius:14px;padding:12px;border-inline-start:5px solid var(--m)}
+.qrow.f{border-inline-start-color:var(--f)}
+@media print{#print .cn.m rect.box{fill:#eaf3f8}#print .cn.f rect.box{fill:#f9ebf0}#print .cn.dead rect.box{fill:#eeeeee}}
