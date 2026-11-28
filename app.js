@@ -58,7 +58,7 @@ function shown(p) { if (!p) return 'غير معروف'; if (hid(p)) { const f = 
 function nasab(p, d = 3) { if (!p) return ''; if (hid(p)) return shown(p); let s = p.name, c = p, i = 0; while (i < d) { const f = P(c.fatherId); if (!f) break; s += (i === 0 && fem(p) ? ' بنت ' : ' بن ') + f.name; c = f; i++; } const fm = famOf(p); return fm ? s + ' ' + fm : s; }
 function skey(p) { const a = [p.name]; let c = p, i = 0; while (i < 6) { const f = P(c.fatherId); if (!f) break; a.push(f.name); c = f; i++; } return N(a.join('') + famOf(p)); }
 function dc(id) { if (S.dcm.has(id)) return S.dcm.get(id); const seen = new Set(), st = [id]; while (st.length) { const c = st.pop(); for (const k of S.kidsOf.get(c) || []) if (!seen.has(k.id) && k.id !== id) { seen.add(k.id); st.push(k.id); } } S.dcm.set(id, seen.size); return seen.size; }
-function roots() { const r = [...S.P.values()].filter(p => !S.P.has(p.fatherId) && !S.P.has(p.motherId) && (p.gender === 'm' || !(p.spouses || []).some(s => S.P.has(s)))); r.sort((a, b) => (b.id === S.tree.rootId) - (a.id === S.tree.rootId) || dc(b.id) - dc(a.id)); return r; }
+function roots() { const r = [...S.P.values()].filter(p => !S.P.has(p.fatherId) && !S.P.has(p.motherId) && (p.gender === 'm' || !(p.spouses || []).some(s => S.P.has(s)))); const R = S.myRoot && S.P.has(S.myRoot) ? S.myRoot : S.tree.rootId; if (R && S.P.has(R) && !r.some(x => x.id === R)) r.unshift(P(R)); r.sort((a, b) => (b.id === R) - (a.id === R) || dc(b.id) - dc(a.id)); return r; }
 const photoOf = p => (p && typeof p.photo === 'string' && p.photo.startsWith('data:image/') && !(fem(p) && S.tree.hideFemPhotos) ? p.photo : null);
 function av(p, s = 40) {
   const ph = photoOf(p), st = `style="width:${s}px;height:${s}px"`, c = 'av ' + (fem(p) ? 'f' : 'm');
@@ -332,13 +332,13 @@ async function createTree() {
 }
 
 /* ================= فتح شجرة والاشتراك في بياناتها ================= */
-function closeTree() { S.unsub.forEach(u => u && u()); S.unsub = []; S.base = new Map(); S.props = []; S.members = new Map(); S.tree = {}; S.loaded = false; ui.inited = false; ui.exp.clear(); ui.root = null; ui.focus = null; ui.fexp.clear(); ui.cz = null; S.me = null; }
+function closeTree() { S.unsub.forEach(u => u && u()); S.unsub = []; S.base = new Map(); S.props = []; S.members = new Map(); S.tree = {}; S.loaded = false; ui.inited = false; ui.exp.clear(); ui.root = null; ui.focus = null; ui.fexp.clear(); ui.cz = null; S.me = null; S.myRoot = null; }
 function openTree(id) {
   closeTree(); S.treeId = id; LS.set('lastTree', id); S.screen = 'tree'; ui.tab = 'tree'; renderApp();
   const lost = () => { toast('لم تعد عضواً في هذه الشجرة'); fb.set('users/' + S.user.uid, { trees: fb.arrayRemove(id) }, true).catch(() => {}); LS.set('lastTree', ''); goHome(); };
   S.unsub.push(fb.watchDoc('trees/' + id, t => { if (!t) return lost(); S.tree = t; ui.last = ui.tab === 'more' ? null : ui.last; renderTree(); }, lost));
-  let propUnsub = null, myRole = null;
-  S.unsub.push(() => propUnsub && propUnsub());
+  let propUnsub = null, memUnsub = null, myRole = null;
+  S.unsub.push(() => { propUnsub && propUnsub(); memUnsub && memUnsub(); });
   S.unsub.push(fb.watchDoc(`trees/${id}/members/${S.user.uid}`, m => {
     if (!m) return lost();
     if (m.role === myRole) return;
@@ -346,13 +346,14 @@ function openTree(id) {
     if (propUnsub) { propUnsub(); propUnsub = null; }
     S.props = [];
     const onProps = r => { S.props = r.sort((a, b) => a.at - b.at); S.role === 'editor' ? rebuild() : renderTree(); };
+    if (memUnsub) { memUnsub(); memUnsub = null; } S.members = new Map();
+    if (S.role === 'admin') memUnsub = fb.watchCol(tp('members'), r => { S.members = new Map(r.map(m => [m.id, m])); if (ui.tab === 'fam') { ui.last = null; renderTree(); } }, () => {});
     if (S.role === 'admin') propUnsub = fb.watchCol(tp('proposals'), onProps, () => {});
     else if (S.role === 'editor') propUnsub = fb.watchCol(tp('proposals'), onProps, () => {}, [['by', '==', S.user.uid]]);
     ui.last = null; rebuild();
   }, lost));
-  fb.get('users/' + S.user.uid).then(u => { const m = u && u.links && u.links[id]; if (m) { S.me = m; ui.cz = null; renderTree(); } });
+  fb.get('users/' + S.user.uid).then(u => { const m = u && u.links && u.links[id], rr = u && u.roots && u.roots[id]; if (rr) S.myRoot = rr; if (m) { S.me = m; ui.cz = null; } if (m || rr) { ui.last = null; renderTree(true); } });
   S.unsub.push(fb.watchCol(tp('people'), r => { S.base = new Map(r.map(p => [p.id, p])); S.loaded = true; rebuild(); }, e => console.error(e)));
-  S.unsub.push(fb.watchCol(tp('members'), r => { S.members = new Map(r.map(m => [m.id, m])); if (ui.tab === 'fam') { ui.last = null; renderTree(); } }, () => {}));
 }
 function goHome() { closeTree(); closeSheet(); S.treeId = null; S.screen = 'home'; S._homeShown = true; renderApp(); }
 
@@ -375,7 +376,7 @@ function renderTree(force) {
   $('#ban').hidden = !ban; $('#ban').textContent = ban;
   $('#fab').hidden = !canW() || !['tree', 'rel'].includes(ui.tab);
   const pend = S.props.length;
-  const tabs = [['tree', 'الشجرة'], ['rel', 'القرابة'], isAdmin() ? ['rev', 'المراجعة'] : S.role === 'editor' ? ['rev', 'طلباتي'] : null, ['fam', 'العائلة'], ['more', 'المزيد']].filter(Boolean);
+  const tabs = [['tree', 'الشجرة'], ['rel', 'القرابة'], isAdmin() ? ['rev', 'المراجعة'] : S.role === 'editor' ? ['rev', 'طلباتي'] : null, isAdmin() ? ['fam', 'الأعضاء'] : null, ['more', 'المزيد']].filter(Boolean);
   if (!tabs.some(t => t[0] === ui.tab)) ui.tab = 'tree';
   $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-tab="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${IC[k]}</svg>${t}${k === 'rev' && pend ? `<span class="bdg">${num(pend)}</span>` : ''}</button>`).join('');
   if (!force && ui.tab === ui.last && ['rel', 'more'].includes(ui.tab)) return;
@@ -593,6 +594,11 @@ function printChart() {
   $('#print').innerHTML = `<h1>${esc(S.tree.title || 'شجرة العائلة')}</h1><p>${esc(sub)} · ${num(S.P.size)} شخصاً · ${esc(new Date().toLocaleDateString('ar-SA', { dateStyle: 'long' }))}</p><svg viewBox="-10 -10 ${W + 20} ${H + 20}" direction="rtl" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
   setTimeout(() => window.print(), 200);
 }
+async function setMyRoot(id) {
+  S.myRoot = id; ui.root = null; ui.cz = null; ui.inited = false;
+  try { await fb.set('users/' + S.user.uid, { roots: { [S.treeId]: id || null } }, true); } catch (e) {}
+  toast(id ? 'أصل الذرية عندك: ' + nasab(P(id), 2) : 'رجعت لأصل الشجرة العام'); ui.last = null; renderTree(true);
+}
 async function setMe(id) {
   S.me = id; ui.focus = null; ui.cz = null;
   try { await fb.set('users/' + S.user.uid, { links: { [S.treeId]: id } }, true); } catch (e) {}
@@ -680,7 +686,7 @@ function vFam() {
   }).join('')}</div>`;
   if (isAdmin()) h += `<h2 class="sec">دعوة فرد من العائلة</h2><div class="card"><p class="muted" style="margin-top:0">أنشئ رابطاً وأرسله بالواتساب. صلاحية الرابط ٧ أيام.</p>${seg('ir', [['editor', 'مساهم'], ['viewer', 'مشاهد'], ['admin', 'مشرف']], 'editor')}
   <p class="muted" id="irh" style="font-size:14px">المساهم يضيف ويعدّل، وتصلك إضافاته للموافقة.</p><button class="btn" id="igo">إنشاء رابط دعوة</button><div id="iout"></div></div>`;
-  else if (S.tree.ownerUid !== S.user.uid) h += `<button class="btn alt" data-act="leave">مغادرة الشجرة</button>`;
+
   return h;
 }
 function bindFam() {
@@ -737,23 +743,28 @@ function vMore() {
   const st = [['الإجمالي', ps.length], ['الذكور', ps.filter(p => p.gender === 'm').length], ['الإناث', ps.filter(fem).length], ['الأجيال', r ? depth(r.id) : 0], ['العوائل', new Set(ps.map(famOf).filter(Boolean)).size], ['المتوفون', ps.filter(p => p.deceased).length]];
   const th = LS.get('theme') || 'auto';
   let h = `<h2 class="sec">إحصائيات</h2><div class="stats">${st.map(([t, v]) => `<div class="stat"><b>${num(v)}</b><span>${t}</span></div>`).join('')}</div>
+  <h2 class="sec">عرضي الشخصي</h2><div class="card"><p class="muted" style="margin-top:0">إعدادات لك وحدك، ولا تغيّر ما يراه الآخرون.</p>
+  <label style="margin-top:0">أنا في الشجرة <small>(مركز عرض «العائلة» عندك)</small></label><div id="pme"></div>
+  <label>أصل «الذرية» عندي</label><div id="proot"></div>${S.myRoot ? '<button class="lnk" data-act="myrootreset">استخدام أصل الشجرة العام</button>' : ''}</div>
   <h2 class="sec">المظهر</h2>${seg('th', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'ليلي']], th)}
   <h2 class="sec">طباعة وتصدير</h2><div class="row"><button class="btn" data-act="print" style="margin-top:0">طباعة الشجرة / حفظ PDF</button><button class="btn alt" data-act="export" style="margin-top:0">تنزيل نسخة احتياطية</button></div>
   <p class="muted" style="font-size:14px">تُطبع الشجرة كما تظهر في عرض «رسم». وسّع الفروع التي تريدها قبل الطباعة.</p>`;
   if (isAdmin()) { const is = treeIssues(); h += `<h2 class="sec">فحص الشجرة</h2>${is.length ? `<p class="warn" style="margin-top:0">وجدنا ${num(is.length)} ملاحظة في الروابط والأسماء:</p>${is.length > 1 ? `<button class="btn alt" data-act="fixall" style="margin-top:0;margin-bottom:10px">إصلاح الكل (${num(is.length)})</button>` : ''}<div class="list">${is.slice(0, 50).map((x, i) => `<div class="li">${av(x.p, 36)}<span><b>${esc(nasab(x.p, 2))}</b><small>${esc(x.text)}</small></span><span class="end row">${x.ops ? `<button class="chipbtn" data-fix="${i}">${esc(x.fixText)}</button>` : x.act ? `<button class="chipbtn" data-act="${x.act}" data-id="${esc(x.p.id)}">تصحيح</button>` : ''}<button class="chipbtn" data-open="${esc(x.p.id)}">فتح</button></span></div>`).join('')}</div>` : '<p class="muted" style="margin-top:0">لا توجد أخطاء في الروابط ✓</p>'}`; }
   if (isAdmin()) h += `<h2 class="sec">إعدادات المشرف</h2><div class="card">
   <label for="st" style="margin-top:0">اسم الشجرة</label><input id="st" class="in" value="${esc(S.tree.title || '')}">
-  <label>مركز عرض «العائلة» <small>(لمن لم يحدد نفسه في الشجرة)</small></label><div id="sc"></div>
-  <label>أصل عرض «الذرية» <small>(الجد الذي تبدأ منه)</small></label><div id="sr"></div>
+  <label>مركز عرض «العائلة» للجميع <small>(لمن لم يحدد نفسه في الشجرة)</small></label><div id="sc"></div>
+  <label>أصل عرض «الذرية» للجميع <small>(لمن لم يختر أصلاً خاصاً)</small></label><div id="sr"></div>
   <h3 class="h3">الخصوصية</h3>
   <label class="chk"><input type="checkbox" id="hp" ${S.tree.hideFemPhotos ? 'checked' : ''}> إخفاء صور النساء عن الجميع</label>
   <label class="chk"><input type="checkbox" id="hn" ${S.tree.hideFemNames ? 'checked' : ''}> إظهار النساء كـ«كريمة فلان» للمشاهدين</label></div>
   <h2 class="sec">استيراد البيانات</h2><div class="card"><p class="muted" style="margin-top:0">اختر ملف GEDCOM (‎.ged) من MyHeritage أو غيره، أو ملف نسخة احتياطية، أو الصق البيانات المنسوخة من نسخة Claude السابقة.</p><textarea id="imp" class="in" rows="3" dir="ltr" placeholder='{"people":[...]}'></textarea><div class="row"><button class="btn" id="igo2">استيراد</button><label class="btn alt" style="margin-top:16px">اختيار ملف<input type="file" id="impf" accept=".json,.ged,.gedcom,application/json,text/plain" hidden></label></div></div>`;
-  h += `<h2 class="sec">الحساب</h2><div class="row"><button class="btn alt" data-act="home" style="margin-top:0">كل أشجاري</button><button class="btn alt" data-act="logout" style="margin-top:0">تسجيل الخروج</button></div><p class="muted" style="font-size:13px">${esc(myName())}</p>`;
+  h += `<h2 class="sec">الحساب</h2><div class="row"><button class="btn alt" data-act="home" style="margin-top:0">كل أشجاري</button><button class="btn alt" data-act="logout" style="margin-top:0">تسجيل الخروج</button>${S.tree.ownerUid !== S.user.uid ? '<button class="btn alt dzb" data-act="leave" style="margin-top:0">مغادرة الشجرة</button>' : ''}</div><p class="muted" style="font-size:13px">صلاحيتك في هذه الشجرة: <b>${ROLE[S.role] || ''}</b></p><p class="muted" style="font-size:13px">${esc(myName())}</p>`;
   return h;
 }
 function bindMore() {
   bindSeg('th', v => { LS.set('theme', v); applyTheme(); });
+  picker($('#pme'), { value: P(S.me), onPick: p => p && setMe(p.id), ph: 'ابحث عن اسمك' });
+  picker($('#proot'), { value: P(S.myRoot) || null, onPick: p => p && setMyRoot(p.id), ph: 'ابحث عن الجد' });
   if (!isAdmin()) return;
   $('#st').addEventListener('change', e => saveTree({ title: e.target.value.trim() }));
   picker($('#sr'), { value: P(S.tree.rootId) || roots()[0], filter: p => p.gender === 'm', onPick: p => p && saveTree({ rootId: p.id }), ph: 'ابحث عن الجد' });
@@ -867,7 +878,7 @@ function openCard(id) {
   h += `<div class="h3 row" style="justify-content:space-between"><span>الأبناء والبنات${ks.length ? ' (' + num(ks.length) + ')' : ''}</span>${w && ks.length ? `<button class="lnk" data-act="kids" data-id="${esc(id)}">تعديل أو إزالة</button>` : ''}</div>`;
   for (const [x, arr] of gr) { if (gr.size > 1) h += `<p class="muted" style="margin:8px 0 4px">من ${esc(x ? shown(P(x)) : 'غير محدد')}</p>`; h += `<div class="chips">${arr.map(k => chip(k, p)).join('')}</div>`; }
   h += `<div class="chips" style="margin-top:8px">${addc('child-m', 'ابن')}${addc('child-f', 'بنت')}</div>`;
-  h += `<div class="acts">${w ? `<button data-act="edit" data-id="${esc(id)}">تعديل البيانات والصورة</button>` : ''}<button data-act="showfam" data-id="${esc(id)}">عرض عائلته (في الوسط)</button><button data-act="branch" data-id="${esc(id)}">عرض ذريته</button>${S.me !== id ? `<button data-act="me" data-id="${esc(id)}">هذا أنا</button>` : ''}${isAdmin() && S.tree.centerId !== id ? `<button data-act="center" data-id="${esc(id)}">مركز العائلة للجميع</button>` : ''}<button data-act="relwith" data-id="${esc(id)}">صلة القرابة معه</button>${isAdmin() && p.gender === 'm' ? `<button data-act="setroot" data-id="${esc(id)}">جعله أصل الشجرة</button>` : ''}${w ? `<button data-act="dead" data-id="${esc(id)}">${p.deceased ? 'إلغاء تحديد الوفاة' : 'تحديد كمتوفى'}</button>` : ''}${w ? `<button class="dz" data-act="del" data-id="${esc(id)}">حذف</button>` : ''}</div>`;
+  h += `<div class="acts">${w ? `<button data-act="edit" data-id="${esc(id)}">تعديل البيانات والصورة</button>` : ''}<button data-act="showfam" data-id="${esc(id)}">عرض عائلته (في الوسط)</button><button data-act="branch" data-id="${esc(id)}">عرض ذريته</button>${S.me !== id ? `<button data-act="me" data-id="${esc(id)}">هذا أنا</button>` : ''}${isAdmin() && S.tree.centerId !== id ? `<button data-act="center" data-id="${esc(id)}">مركز العائلة للجميع</button>` : ''}<button data-act="relwith" data-id="${esc(id)}">صلة القرابة معه</button>${S.myRoot !== id ? `<button data-act="myroot" data-id="${esc(id)}">أصل الذرية عندي</button>` : ''}${isAdmin() && S.tree.rootId !== id ? `<button data-act="setroot" data-id="${esc(id)}">أصل الذرية للجميع</button>` : ''}${w ? `<button data-act="dead" data-id="${esc(id)}">${p.deceased ? 'إلغاء تحديد الوفاة' : 'تحديد كمتوفى'}</button>` : ''}${w ? `<button class="dz" data-act="del" data-id="${esc(id)}">حذف</button>` : ''}</div>`;
   sheet(h, 'card');
 }
 function fSmart() {
@@ -1114,6 +1125,8 @@ document.addEventListener('click', async e => {
   else if (a === 'branch') { ui.root = p.id; ui.exp.add(p.id); if (ui.view === 'family') { ui.view = 'chart'; LS.set('view', 'chart'); } ui.tab = 'tree'; ui.q = ''; ui.cz = null; closeSheet(); renderTree(true); scrollTo(0, 0); }
   else if (a === 'relwith') { ui.rel = [p.id, null]; ui.tab = 'rel'; closeSheet(); renderTree(true); }
   else if (a === 'setroot') saveTree({ rootId: p.id });
+  else if (a === 'myroot') setMyRoot(p.id);
+  else if (a === 'myrootreset') setMyRoot(null);
   else if (a === 'unroot') { ui.root = null; ui.cz = null; tv(); }
   else if (a === 'expall') { for (const [k] of S.kidsOf) ui.exp.add(k); ui.cz = null; tv(); }
   else if (a === 'colall') { ui.exp.clear(); ui.cz = null; tv(); }
