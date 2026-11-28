@@ -35,6 +35,7 @@ function applyLocal(M, ops, pending) {
     if (o.op === 'add') M.set(o.id, { ...o.data, id: o.id, pending });
     else if (o.op === 'patch') { const p = M.get(o.id); if (p) M.set(o.id, { ...p, ...o.data, pending: pending || p.pending }); }
     else if (o.op === 'spouse') { for (const [x, y] of [[o.a, o.b], [o.b, o.a]]) { const p = M.get(x); if (p) M.set(x, { ...p, spouses: [...new Set([...(p.spouses || []), y])] }); } }
+    else if (o.op === 'unspouse') { for (const [x, y] of [[o.a, o.b], [o.b, o.a]]) { const p = M.get(x); if (p) M.set(x, { ...p, spouses: (p.spouses || []).filter(s => s !== y) }); } }
     else if (o.op === 'del') { M.delete(o.id); for (const [k, p] of M) if ((p.spouses || []).includes(o.id)) M.set(k, { ...p, spouses: p.spouses.filter(s => s !== o.id) }); }
   }
 }
@@ -75,6 +76,7 @@ function opsToBatch(ops) {
     if (o.op === 'add') { out.push({ t: 'set', path: tp('people/' + o.id), data: o.data }); known.add(o.id); }
     else if (o.op === 'patch') { if (known.has(o.id)) out.push({ t: 'update', path: tp('people/' + o.id), data: o.data }); }
     else if (o.op === 'spouse') { for (const [x, y] of [[o.a, o.b], [o.b, o.a]]) if (known.has(x)) out.push({ t: 'update', path: tp('people/' + x), data: { spouses: fb.arrayUnion(y) } }); }
+    else if (o.op === 'unspouse') { for (const [x, y] of [[o.a, o.b], [o.b, o.a]]) if (known.has(x)) out.push({ t: 'update', path: tp('people/' + x), data: { spouses: fb.arrayRemove(y) } }); }
     else if (o.op === 'del') { for (const p of S.base.values()) if (p.id !== o.id && (p.spouses || []).includes(o.id)) out.push({ t: 'update', path: tp('people/' + p.id), data: { spouses: fb.arrayRemove(o.id) } }); out.push({ t: 'delete', path: tp('people/' + o.id) }); known.delete(o.id); }
   }
   return out;
@@ -656,7 +658,7 @@ function bindRel() {
 function opsList(ops) {
   const nm = new Map(ops.filter(o => o.op === 'add').map(o => [o.id, o.data.name]));
   const n = id => nm.get(id) || (P(id) ? nasab(P(id), 2) : 'شخص');
-  return ops.map(o => o.op === 'add' ? `إضافة: ${o.data.name}${o.data.fatherId ? ' ' + (o.data.gender === 'f' ? 'بنت' : 'بن') + ' ' + n(o.data.fatherId) : ''}${o.data.family && !(o.data.fatherId && !nm.has(o.data.fatherId) && P(o.data.fatherId)) ? ' ' + o.data.family : ''}` : o.op === 'patch' ? `تعديل بيانات: ${n(o.id)}` : o.op === 'spouse' ? `ربط زواج: ${n(o.a)} و ${n(o.b)}` : `حذف: ${n(o.id)}`).map(t => `<li>${esc(t)}</li>`).join('');
+  return ops.map(o => o.op === 'add' ? `إضافة: ${o.data.name}${o.data.fatherId ? ' ' + (o.data.gender === 'f' ? 'بنت' : 'بن') + ' ' + n(o.data.fatherId) : ''}${o.data.family && !(o.data.fatherId && !nm.has(o.data.fatherId) && P(o.data.fatherId)) ? ' ' + o.data.family : ''}` : o.op === 'patch' ? `تعديل بيانات: ${n(o.id)}` : o.op === 'spouse' ? `ربط زواج: ${n(o.a)} و ${n(o.b)}` : o.op === 'unspouse' ? `فك زواج: ${n(o.a)} و ${n(o.b)}` : `حذف: ${n(o.id)}`).map(t => `<li>${esc(t)}</li>`).join('');
 }
 function vRev() {
   if (S.role === 'editor') return `<h2 class="sec">طلباتي بانتظار الموافقة</h2>${S.props.length ? S.props.map(i => `<div class="card"><p class="muted" style="margin:0">${esc(when(i.at))}</p><ul>${opsList(i.ops || [])}</ul><button class="btn alt" data-cancel="${esc(i.id)}">إلغاء الطلب</button></div>`).join('') : '<p class="muted">لا توجد طلبات معلّقة. كل ما أضفته تمت مراجعته.</p>'}`;
@@ -713,6 +715,7 @@ function treeIssues() {
       out.push({ p, text: F && fem(F) ? `الأب مسجّل «${shown(F)}» وهي أنثى` : `الأم مسجّلة «${shown(M)}» وهو ذكر`, ops: [{ op: 'patch', id: p.id, data: { fatherId: nf, motherId: nm } }], fixText: 'تبديل الأب والأم' });
     }
     for (const [k, t] of [['fatherId', 'الأب'], ['motherId', 'الأم']]) if (p[k] && S.P.has(p[k]) && isDesc(p.id, p[k])) out.push({ p, text: `${t} «${shown(P(p[k]))}» من ذريته نفسه`, ops: [{ op: 'patch', id: p.id, data: { [k]: null } }], fixText: 'فك هذا الربط' });
+    for (const s of p.spouses || []) { const q = P(s); if (q && q.gender === p.gender && p.id < q.id) out.push({ p, text: `${g(p, 'زوجته', 'زوجها')} «${shown(q)}» مسجّل بنفس الجنس`, act: 'spouses' }); }
     const ch = parse(p.name).chain;
     // «ناصر حسين» وأبوه حسين موجود ← الاسم «ناصر» فقط
     if (F && !fem(F) && ch.length > 1 && N(ch[1]) === N(F.name)) out.push({ p, text: `الاسم «${p.name}» فيه اسم الأب مكرر`, ops: [{ op: 'patch', id: p.id, data: { name: ch[0] } }], fixText: `تغييره إلى «${ch[0]}»`, kind: 'name' });
@@ -737,7 +740,7 @@ function vMore() {
   <h2 class="sec">المظهر</h2>${seg('th', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'ليلي']], th)}
   <h2 class="sec">طباعة وتصدير</h2><div class="row"><button class="btn" data-act="print" style="margin-top:0">طباعة الشجرة / حفظ PDF</button><button class="btn alt" data-act="export" style="margin-top:0">تنزيل نسخة احتياطية</button></div>
   <p class="muted" style="font-size:14px">تُطبع الشجرة كما تظهر في عرض «رسم». وسّع الفروع التي تريدها قبل الطباعة.</p>`;
-  if (isAdmin()) { const is = treeIssues(); h += `<h2 class="sec">فحص الشجرة</h2>${is.length ? `<p class="warn" style="margin-top:0">وجدنا ${num(is.length)} ملاحظة في الروابط والأسماء:</p>${is.length > 1 ? `<button class="btn alt" data-act="fixall" style="margin-top:0;margin-bottom:10px">إصلاح الكل (${num(is.length)})</button>` : ''}<div class="list">${is.slice(0, 50).map((x, i) => `<div class="li">${av(x.p, 36)}<span><b>${esc(nasab(x.p, 2))}</b><small>${esc(x.text)}</small></span><span class="end row">${x.ops ? `<button class="chipbtn" data-fix="${i}">${esc(x.fixText)}</button>` : ''}<button class="chipbtn" data-open="${esc(x.p.id)}">فتح</button></span></div>`).join('')}</div>` : '<p class="muted" style="margin-top:0">لا توجد أخطاء في الروابط ✓</p>'}`; }
+  if (isAdmin()) { const is = treeIssues(); h += `<h2 class="sec">فحص الشجرة</h2>${is.length ? `<p class="warn" style="margin-top:0">وجدنا ${num(is.length)} ملاحظة في الروابط والأسماء:</p>${is.length > 1 ? `<button class="btn alt" data-act="fixall" style="margin-top:0;margin-bottom:10px">إصلاح الكل (${num(is.length)})</button>` : ''}<div class="list">${is.slice(0, 50).map((x, i) => `<div class="li">${av(x.p, 36)}<span><b>${esc(nasab(x.p, 2))}</b><small>${esc(x.text)}</small></span><span class="end row">${x.ops ? `<button class="chipbtn" data-fix="${i}">${esc(x.fixText)}</button>` : x.act ? `<button class="chipbtn" data-act="${x.act}" data-id="${esc(x.p.id)}">تصحيح</button>` : ''}<button class="chipbtn" data-open="${esc(x.p.id)}">فتح</button></span></div>`).join('')}</div>` : '<p class="muted" style="margin-top:0">لا توجد أخطاء في الروابط ✓</p>'}`; }
   if (isAdmin()) h += `<h2 class="sec">إعدادات المشرف</h2><div class="card">
   <label for="st" style="margin-top:0">اسم الشجرة</label><input id="st" class="in" value="${esc(S.tree.title || '')}">
   <label>مركز عرض «العائلة» <small>(لمن لم يحدد نفسه في الشجرة)</small></label><div id="sc"></div>
@@ -855,11 +858,11 @@ function openCard(id) {
   for (const s of sp) tl.push([g(p, 'الزواج من ', 'الزواج من ') + shown(s), famOf(s) && famOf(s) !== famOf(p) ? 'من عائلة ' + famOf(s) : '']);
   if (ks.length) tl.push([`${num(ks.length)} من الأبناء والبنات`, ks.slice(0, 6).map(shown).join('، ') + (ks.length > 6 ? '…' : '')]);
   if (p.deceased || p.death) tl.push(['الوفاة', p.death || '']);
-  if (w) h += `<div class="topacts"><button class="btn alt" data-act="edit" data-id="${esc(id)}">تعديل البيانات</button>${ks.length ? `<button class="btn alt" data-act="kids" data-id="${esc(id)}">تعديل الأبناء</button>` : ''}<button class="btn alt dzb" data-act="del" data-id="${esc(id)}">حذف</button></div>`;
+  if (w) h += `<div class="topacts"><button class="btn alt" data-act="edit" data-id="${esc(id)}">تعديل البيانات</button>${sp.length ? `<button class="btn alt" data-act="spouses" data-id="${esc(id)}">${g(p, 'تعديل الزوجات', 'تعديل الأزواج')}</button>` : ''}${ks.length ? `<button class="btn alt" data-act="kids" data-id="${esc(id)}">تعديل الأبناء</button>` : ''}<button class="btn alt dzb" data-act="del" data-id="${esc(id)}">حذف</button></div>`;
   if (tl.length) h += `<ul class="timeline">${tl.map(([a, b]) => `<li><b>${esc(a)}</b>${b ? `<span>${esc(b)}</span>` : ''}</li>`).join('')}</ul>`;
   if (p.notes) h += `<p class="note">${esc(p.notes)}</p>`;
   h += `<div class="h3 row" style="justify-content:space-between"><span>الوالدان</span>${w && (F || M) ? `<button class="lnk" data-act="edit" data-id="${esc(id)}">تصحيح الوالدين</button>` : ''}</div><div class="chips">${F ? chip(F, p) : addc('father', 'إضافة الأب')}${M ? chip(M, p) : addc('mother', 'إضافة الأم')}</div>`;
-  h += `<div class="h3">${g(p, 'الزوجات', 'الزوج')}</div><div class="chips">${sp.map(x => chip(x, p)).join('')}${addc('spouse', g(p, 'زوجة', 'زوج'))}</div>`;
+  h += `<div class="h3 row" style="justify-content:space-between"><span>${g(p, 'الزوجات', 'الزوج')}</span>${w && sp.length ? `<button class="lnk" data-act="spouses" data-id="${esc(id)}">تعديل أو إزالة</button>` : ''}</div><div class="chips">${sp.map(x => chip(x, p)).join('')}${addc('spouse', g(p, 'زوجة', 'زوج'))}</div>`;
   if (sib.size) h += `<div class="h3">الإخوة والأخوات (${num(sib.size)})</div><div class="chips">${[...sib.values()].map(x => chip(x, p)).join('')}</div>`;
   h += `<div class="h3 row" style="justify-content:space-between"><span>الأبناء والبنات${ks.length ? ' (' + num(ks.length) + ')' : ''}</span>${w && ks.length ? `<button class="lnk" data-act="kids" data-id="${esc(id)}">تعديل أو إزالة</button>` : ''}</div>`;
   for (const [x, arr] of gr) { if (gr.size > 1) h += `<p class="muted" style="margin:8px 0 4px">من ${esc(x ? shown(P(x)) : 'غير محدد')}</p>`; h += `<div class="chips">${arr.map(k => chip(k, p)).join('')}</div>`; }
@@ -950,6 +953,50 @@ function fKids(rows, parentId, justAdded) {
     const dels = ops.filter(o => o.op === 'del').length;
     if (dels) return fConfirm(`حذف ${num(dels)} نهائياً من الشجرة وحفظ باقي التعديلات؟`, 'نعم، احفظ', async () => { if (await submit(ops, 'تعديل الأبناء')) openCard(parentId); });
     if (await submit(ops, 'تعديل الأبناء')) openCard(parentId);
+  });
+}
+function fSpouses(p) {
+  const rows = (p.spouses || []).map(P).filter(Boolean);
+  if (!rows.length) return openCard(p.id);
+  const T = g(p, 'الزوجات', 'الأزواج');
+  sheet(`<h2>تعديل ${T} لـ ${esc(nasab(p, 1))}</h2><p class="muted">صحّح الاسم أو الجنس، أو فك الزواج إذا انربط بالخطأ.</p>
+  <div class="qlist">${rows.map((x, i) => {
+    const kidsTogether = (S.kidsOf.get(p.id) || []).filter(k => k.fatherId === x.id || k.motherId === x.id).length;
+    const otherLinks = (S.kidsOf.get(x.id) || []).length || P(x.fatherId) || P(x.motherId) || (x.spouses || []).filter(s => s !== p.id && S.P.has(s)).length;
+    const sameG = x.gender === p.gender;
+    return `<div class="qrow ${fem(x) ? 'f' : 'm'}" data-i="${i}">
+    ${sameG ? `<p class="warn" style="margin:0 0 6px">مسجّل بنفس جنس ${esc(shown(p))}. صحّح الجنس أو فك الزواج.</p>` : ''}
+    <input class="in qn" value="${esc(x.name)}" aria-label="الاسم">
+    <input class="in qf" value="${esc(x.family || '')}" placeholder="العائلة" style="margin-top:8px">
+    <div class="row" style="margin-top:8px">${seg('sg' + i, [['m', 'ذكر'], ['f', 'أنثى']], x.gender)}
+    <label class="chk" style="margin:0"><input type="checkbox" class="qd" ${x.deceased ? 'checked' : ''}> متوفى</label></div>
+    ${kidsTogether ? `<p class="muted" style="font-size:13px;margin:6px 0 0">بينهما ${num(kidsTogether)} من الأبناء</p>` : ''}
+    <div class="row" style="margin-top:8px">${seg('sa' + i, [['keep', 'إبقاء'], ['unlink', 'فك الزواج'], ...(otherLinks || kidsTogether ? [] : [['del', 'حذف نهائياً']])], 'keep')}</div>
+    <button type="button" class="lnk" data-open="${esc(x.id)}" style="margin-top:4px">فتح صفحته</button></div>`; }).join('')}</div>
+  <div class="row"><button class="btn" id="spok">حفظ التعديلات</button><button class="btn alt" data-open="${esc(p.id)}">إلغاء</button></div>`, 'form');
+  const gs = rows.map(x => x.gender), acts = rows.map(() => 'keep');
+  rows.forEach((x, i) => {
+    const row = () => document.querySelector(`.qrow[data-i="${i}"]`);
+    bindSeg('sg' + i, v => { gs[i] = v; row().classList.toggle('f', v === 'f'); row().classList.toggle('m', v === 'm'); });
+    bindSeg('sa' + i, v => { acts[i] = v; row().classList.toggle('gone', v !== 'keep'); });
+  });
+  $('#spok').addEventListener('click', async () => {
+    const ops = [];
+    document.querySelectorAll('.qrow').forEach(r => {
+      const i = +r.dataset.i, x = P(rows[i].id) || rows[i];
+      if (acts[i] === 'del') { ops.push({ op: 'del', id: x.id }); return; }
+      if (acts[i] === 'unlink') {
+        ops.push({ op: 'unspouse', a: p.id, b: x.id });
+        for (const k of S.kidsOf.get(p.id) || []) { if (k.fatherId === x.id) ops.push({ op: 'patch', id: k.id, data: { fatherId: null } }); if (k.motherId === x.id) ops.push({ op: 'patch', id: k.id, data: { motherId: null } }); }
+      }
+      const d = { name: r.querySelector('.qn').value.trim() || x.name, family: r.querySelector('.qf').value.trim(), gender: gs[i], deceased: r.querySelector('.qd').checked };
+      const ch = {}; for (const k in d) if ((d[k] ?? '') !== (x[k] ?? '')) ch[k] = d[k];
+      if (Object.keys(ch).length) ops.push({ op: 'patch', id: x.id, data: ch });
+    });
+    if (!ops.length) return openCard(p.id);
+    const risky = ops.filter(o => o.op === 'del' || o.op === 'unspouse').length;
+    if (risky) return fConfirm(`فك ${num(risky)} زواج أو حذف وحفظ التعديلات؟`, 'نعم، احفظ', async () => { if (await submit(ops, 'تعديل ' + T)) openCard(p.id); });
+    if (await submit(ops, 'تعديل ' + T)) openCard(p.id);
   });
 }
 function orphanKids(p, sid) {
@@ -1061,6 +1108,7 @@ document.addEventListener('click', async e => {
   else if (a === 'spouse' || a === 'father' || a === 'mother') fLink(p, a);
   else if (a === 'edit') fEdit(p);
   else if (a === 'kids') fManageKids(p);
+  else if (a === 'spouses') fSpouses(p);
   else if (a === 'del') fDel(p);
   else if (a === 'dead') { if (await submit([{ op: 'patch', id: p.id, data: { deceased: !p.deceased } }], (p.deceased ? 'إلغاء وفاة ' : 'وفاة ') + p.name)) openCard(p.id); }
   else if (a === 'branch') { ui.root = p.id; ui.exp.add(p.id); if (ui.view === 'family') { ui.view = 'chart'; LS.set('view', 'chart'); } ui.tab = 'tree'; ui.q = ''; ui.cz = null; closeSheet(); renderTree(true); scrollTo(0, 0); }
