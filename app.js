@@ -13,6 +13,7 @@ const when = t => new Date(ms(t)).toLocaleString('ar-SA', { dateStyle: 'medium',
 let seq = 0;
 const rid = () => fb.newId();
 const fem = p => !!p && p.gender === 'f';
+const nv = v => (v === false || v == null ? '' : v); // يعتبر الفارغ وغير المحدد و«لا» شيئاً واحداً عند المقارنة
 const g = (p, m, f) => (fem(p) ? f : m);
 const ROLE = { admin: 'مشرف', editor: 'مساهم', viewer: 'مشاهد' };
 const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
@@ -661,14 +662,49 @@ function bindRel() {
 }
 
 /* ---------- تبويب المراجعة ---------- */
+/* ---------- عرض تفاصيل الطلب قبل القبول ---------- */
+function pendingAdds() { const m = new Map(); for (const it of S.props) for (const o of it.ops || []) if (o.op === 'add') m.set(o.id, o.data); return m; }
 function opsList(ops) {
-  const nm = new Map(ops.filter(o => o.op === 'add').map(o => [o.id, o.data.name]));
-  const n = id => nm.get(id) || (P(id) ? nasab(P(id), 2) : 'شخص');
-  return ops.map(o => o.op === 'add' ? `إضافة: ${o.data.name}${o.data.fatherId ? ' ' + (o.data.gender === 'f' ? 'بنت' : 'بن') + ' ' + n(o.data.fatherId) : ''}${o.data.family && !(o.data.fatherId && !nm.has(o.data.fatherId) && P(o.data.fatherId)) ? ' ' + o.data.family : ''}` : o.op === 'patch' ? `تعديل بيانات: ${n(o.id)}` : o.op === 'spouse' ? `ربط زواج: ${n(o.a)} و ${n(o.b)}` : o.op === 'unspouse' ? `فك زواج: ${n(o.a)} و ${n(o.b)}` : `حذف: ${n(o.id)}`).map(t => `<li>${esc(t)}</li>`).join('');
+  const pend = pendingAdds();
+  for (const o of ops) if (o.op === 'add') pend.set(o.id, o.data);
+  const who = (id, depth = 3) => {
+    if (S.base.has(id)) { const p = S.base.get(id); return `<button class="chip mini ${p.gender === 'f' ? 'f' : 'm'}" data-open="${esc(id)}">${esc(nasab(P(id) || p, depth))}</button>`; }
+    const d = pend.get(id); if (!d) return '<span class="muted">شخص غير موجود</span>';
+    const f = d.fatherId ? (S.base.has(d.fatherId) ? nasab(P(d.fatherId), 2) : (pend.get(d.fatherId) || {}).name) : '';
+    return `<b>${esc(d.name)}${f ? ' ' + (d.gender === 'f' ? 'بنت' : 'بن') + ' ' + esc(f) : ''}</b> <span class="newtag">جديد</span>`;
+  };
+  const FL = { name: 'الاسم', gender: 'الجنس', fatherId: 'الأب', motherId: 'الأم', family: 'العائلة', birth: 'الميلاد', death: 'الوفاة', deceased: 'الوفاة', notes: 'ملاحظات', photo: 'الصورة' };
+  const val = (k, v) => {
+    if (k === 'gender') return v === 'f' ? 'أنثى' : 'ذكر';
+    if (k === 'deceased') return v ? 'متوفى' : 'على قيد الحياة';
+    if (k === 'photo') return v ? 'صورة جديدة' : 'بدون صورة';
+    if (k === 'fatherId' || k === 'motherId') return v ? null : 'بدون';
+    return v == null || v === '' ? '—' : String(v);
+  };
+  const cell = (k, v) => { const t = val(k, v); return t === null ? who(v, 2) : esc(t); };
+  return ops.map(o => {
+    if (o.op === 'add') {
+      const d = o.data, bits = [];
+      if (d.fatherId) bits.push(`الأب: ${who(d.fatherId, 2)}`);
+      if (d.motherId) bits.push(`الأم: ${who(d.motherId, 2)}`);
+      if (!d.fatherId && !d.motherId) bits.push('<span class="warn">بدون والدين في الشجرة</span>');
+      if (d.birth) bits.push('الميلاد: ' + esc(d.birth));
+      if (d.deceased) bits.push('متوفى');
+      return `<li><span class="opk add">إضافة ${d.gender === 'f' ? 'أنثى' : 'ذكر'}</span> <b>${esc(d.name)}</b>${d.family ? ' ' + esc(d.family) : ''}<div class="opd">${bits.join(' · ')}</div></li>`;
+    }
+    if (o.op === 'patch') {
+      const cur = S.base.get(o.id) || pend.get(o.id) || {};
+      const rows = Object.entries(o.data).map(([k, v]) => `<div class="chg"><span class="muted">${FL[k] || k}:</span> <s>${cell(k, cur[k])}</s> ← <b>${cell(k, v)}</b></div>`).join('');
+      return `<li><span class="opk edit">تعديل</span> ${who(o.id)}<div class="opd">${rows}</div></li>`;
+    }
+    if (o.op === 'spouse') return `<li><span class="opk add">زواج</span> ${who(o.a, 2)} و ${who(o.b, 2)}</li>`;
+    if (o.op === 'unspouse') return `<li><span class="opk del">فك زواج</span> ${who(o.a, 2)} و ${who(o.b, 2)}</li>`;
+    return `<li><span class="opk del">حذف</span> ${who(o.id)}</li>`;
+  }).join('');
 }
 function vRev() {
-  if (S.role === 'editor') return `<h2 class="sec">طلباتي بانتظار الموافقة</h2>${S.props.length ? S.props.map(i => `<div class="card"><p class="muted" style="margin:0">${esc(when(i.at))}</p><ul>${opsList(i.ops || [])}</ul><button class="btn alt" data-cancel="${esc(i.id)}">إلغاء الطلب</button></div>`).join('') : '<p class="muted">لا توجد طلبات معلّقة. كل ما أضفته تمت مراجعته.</p>'}`;
-  return `<h2 class="sec">طلبات المراجعة</h2><p class="muted" style="margin-top:0">إضافات المساهمين لا تظهر للعائلة حتى توافق عليها.</p>${S.props.length > 1 ? '<button class="btn alt" data-act="approveall" style="margin-top:0">قبول الكل</button>' : ''}${S.props.length ? S.props.map(i => `<div class="card"><p style="margin:0"><b>${esc(i.byName || 'أحد أفراد العائلة')}</b> <span class="muted">· ${esc(when(i.at))}</span></p><ul>${opsList(i.ops || [])}</ul><div class="row"><button class="btn" data-dec="1" data-i="${esc(i.id)}">قبول</button><button class="btn alt" data-dec="0" data-i="${esc(i.id)}">رفض</button></div></div>`).join('') : '<p class="muted">لا توجد طلبات جديدة.</p>'}`;
+  if (S.role === 'editor') return `<h2 class="sec">طلباتي بانتظار الموافقة</h2>${S.props.length ? S.props.map(i => `<div class="card"><p class="muted" style="margin:0">${esc(when(i.at))}</p><ul class="ops">${opsList(i.ops || [])}</ul><button class="btn alt" data-cancel="${esc(i.id)}">إلغاء الطلب</button></div>`).join('') : '<p class="muted">لا توجد طلبات معلّقة. كل ما أضفته تمت مراجعته.</p>'}`;
+  return `<h2 class="sec">طلبات المراجعة</h2><p class="muted" style="margin-top:0">إضافات المساهمين لا تظهر للعائلة حتى توافق عليها.</p>${S.props.length > 1 ? '<button class="btn alt" data-act="approveall" style="margin-top:0">قبول الكل</button>' : ''}${S.props.length ? S.props.map(i => `<div class="card"><p style="margin:0"><b>${esc(i.byName || 'أحد أفراد العائلة')}</b> <span class="muted">· ${esc(when(i.at))}</span></p><ul class="ops">${opsList(i.ops || [])}</ul><div class="row"><button class="btn" data-dec="1" data-i="${esc(i.id)}">قبول</button><button class="btn alt" data-dec="0" data-i="${esc(i.id)}">رفض</button></div></div>`).join('') : '<p class="muted">لا توجد طلبات جديدة.</p>'}`;
 }
 async function decide(id, ok) {
   const it = S.props.find(i => i.id === id); if (!it) return;
@@ -957,7 +993,7 @@ function fKids(rows, parentId, justAdded) {
       const d = { name: r.querySelector('.qn').value.trim() || x.name, gender: gs[i], deceased: r.querySelector('.qd').checked, birth: r.querySelector('.qb').value.trim() };
       const qo = r.querySelector('.qo'); if (qo) d[other] = qo.value || null;
       if (acts[i] === 'unlink') d[side] = null;
-      const ch = {}; for (const k in d) if ((d[k] ?? '') !== (x[k] ?? '')) ch[k] = d[k];
+      const ch = {}; for (const k in d) if (nv(d[k]) !== nv(x[k])) ch[k] = d[k];
       if (Object.keys(ch).length) ops.push({ op: 'patch', id: x.id, data: ch });
     });
     if (!ops.length) return openCard(parentId);
@@ -1001,7 +1037,7 @@ function fSpouses(p) {
         for (const k of S.kidsOf.get(p.id) || []) { if (k.fatherId === x.id) ops.push({ op: 'patch', id: k.id, data: { fatherId: null } }); if (k.motherId === x.id) ops.push({ op: 'patch', id: k.id, data: { motherId: null } }); }
       }
       const d = { name: r.querySelector('.qn').value.trim() || x.name, family: r.querySelector('.qf').value.trim(), gender: gs[i], deceased: r.querySelector('.qd').checked };
-      const ch = {}; for (const k in d) if ((d[k] ?? '') !== (x[k] ?? '')) ch[k] = d[k];
+      const ch = {}; for (const k in d) if (nv(d[k]) !== nv(x[k])) ch[k] = d[k];
       if (Object.keys(ch).length) ops.push({ op: 'patch', id: x.id, data: ch });
     });
     if (!ops.length) return openCard(p.id);
@@ -1073,7 +1109,7 @@ function fEdit(p) {
   $('#ego').addEventListener('click', async () => {
     const d = { name: $('#en').value.trim(), family: $('#ef').value.trim(), gender: gd, fatherId: fa, motherId: mo, birth: $('#eb').value.trim(), death: $('#ed').value.trim(), deceased: $('#ex').checked, notes: $('#eo').value.trim(), photo };
     if (!d.name) return toast('الاسم مطلوب');
-    const ch = {}; for (const k in d) if ((d[k] ?? '') !== (p[k] ?? '')) ch[k] = d[k];
+    const ch = {}; for (const k in d) if (nv(d[k]) !== nv(p[k])) ch[k] = d[k];
     if (!Object.keys(ch).length) return openCard(p.id);
     if (await submit([{ op: 'patch', id: p.id, data: ch }], 'تعديل ' + p.name)) openCard(p.id);
   });
