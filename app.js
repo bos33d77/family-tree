@@ -220,18 +220,26 @@ function bindPlanBox(inp, box, getGender, mode, onPlan, target) {
   inp.addEventListener('input', () => { choice = 0; pick = null; upd(); });
   return { upd, get: () => mkp() };
 }
-function picker(box, { filter = () => true, onPick, ph = 'اكتب للبحث…', value = null }) {
+function picker(box, { filter = () => true, onPick, ph = 'اكتب للبحث…', value = null, sort = null, meta = null, suggest = null }) {
   box.innerHTML = `<input class="in" placeholder="${esc(ph)}"><div class="opts"></div>`;
   const inp = box.querySelector('input'), o = box.querySelector('.opts');
   if (value) inp.value = nasab(value, 3);
+  const show = (list, title) => { o.innerHTML = (title ? `<p class="muted" style="margin:2px 0;font-size:13px">${esc(title)}</p>` : '') + (list.map(p => `<button type="button" data-id="${esc(p.id)}">${av(p, 30)}<span>${esc(nasab(p, 4))}${meta ? `<small class="muted" style="display:block;font-size:12px">${esc(meta(p))}</small>` : ''}</span></button>`).join('') || '<p class="muted">لا نتائج</p>'); };
   inp.addEventListener('input', () => {
     const t = inp.value.split(/\s+/).filter(w => w && !STOP.includes(w)).map(N);
-    if (!t.length) { o.innerHTML = ''; onPick(null); return; }
-    const r = [...S.P.values()].filter(p => filter(p) && t.every(x => skey(p).includes(x))).slice(0, 6);
-    o.innerHTML = r.map(p => `<button type="button" data-id="${esc(p.id)}">${av(p, 30)}<span>${esc(nasab(p, 4))}</span></button>`).join('') || '<p class="muted">لا نتائج</p>';
+    if (!t.length) { if (suggest) show(suggest().slice(0, 8), 'الأكبر ذرية'); else o.innerHTML = ''; onPick(null); return; }
+    let r = [...S.P.values()].filter(p => filter(p) && t.every(x => skey(p).includes(x)));
+    if (sort) r.sort(sort);
+    show(r.slice(0, 8));
   });
+  if (suggest) inp.addEventListener('focus', () => { if (!inp.value || (value && inp.value === nasab(value, 3))) { show(suggest().slice(0, 8), 'الأكبر ذرية'); } });
   o.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (!b) return; e.stopPropagation(); const p = P(b.dataset.id); inp.value = nasab(p, 3); o.innerHTML = ''; onPick(p); });
 }
+// خيارات اختيار «جد أكبر»: الأكثر ذرية أولاً، مع عدد الذرية
+const bySize = (a, b) => dc(b.id) - dc(a.id);
+const sizeMeta = p => `الذرية: ${num(dc(p.id))}${P(p.fatherId) ? '' : ' · لا أب له في الشجرة'}`;
+const topAncestors = famName => { const all = [...S.P.values()].filter(p => p.gender === 'm' && dc(p.id) > 0); const fam = famName ? all.filter(p => N(famOf(p)) === N(famName)) : []; return (fam.length ? fam : all).sort((x, y) => (!!P(x.fatherId) - !!P(y.fatherId)) || bySize(x, y)); };
+const rootPick = famName => ({ filter: p => p.gender === 'm', sort: bySize, meta: sizeMeta, suggest: () => topAncestors(famName) });
 const seg = (id, opts, val) => `<div class="seg" id="${id}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${v === val}">${t}</button>`).join('')}</div>`;
 function bindSeg(id, cb) { const el = $('#' + id); el.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); cb(b.dataset.v); }); }
 
@@ -860,7 +868,7 @@ function vMore() {
   if (isAdmin()) {
     const F = S.tree.families || [];
     h += `<h2 class="sec">العوائل</h2><div class="card"><p class="muted" style="margin-top:0">تظهر أزراراً فوق الشجرة. لكل عائلة اسم وجد أكبر تبدأ منه قائمتها.</p>
-    ${F.map((f, i) => `<div class="famrow"><input class="in famn" data-i="${i}" value="${esc(f.name || '')}" placeholder="اسم العائلة"><div id="famr${i}" style="margin-top:6px"></div><button class="lnk dzb" data-famdel="${i}">حذف هذه العائلة</button></div>`).join('')}
+    ${F.map((f, i) => `<div class="famrow"><input class="in famn" data-i="${i}" value="${esc(f.name || '')}" placeholder="اسم العائلة"><div id="famr${i}" style="margin-top:6px"></div>${f.rootId && S.P.has(f.rootId) ? `<p class="muted" style="font-size:13px;margin:4px 0 0">الجد الأكبر الحالي: <b>${esc(nasab(P(f.rootId), 2))}</b> · الذرية ${num(dc(f.rootId))}. اضغط الخانة لعرض الأكبر ذرية.</p>` : '<p class="muted" style="font-size:13px;margin:4px 0 0">اضغط الخانة لعرض الأجداد الأكبر ذرية.</p>'}<button class="lnk dzb" data-famdel="${i}">حذف هذه العائلة</button></div>`).join('')}
     <div class="row">${!F.length && suggestFams().length ? `<button class="btn" data-act="famsuggest" style="margin-top:6px">اقتراح تلقائي: ${esc(suggestFams().map(f => f.name).join(' و '))}</button>` : ''}<button class="btn alt" data-act="famadd" style="margin-top:6px">إضافة عائلة</button></div></div>`;
     if (S.storage !== 2) h += `<h2 class="sec">تحسين الحفظ</h2><div class="card" style="border-color:var(--gold)"><p style="margin-top:0">الشجرة محفوظة بالطريقة القديمة (مستند لكل شخص). النقل للحفظ المحسّن يقلل القراءات من ${num(S.base.size)} إلى نحو ${num(Math.ceil(S.base.size / CAP) + 1)} في كل فتحة، فيبقى التطبيق مجانياً مع عدد أعضاء أكبر.</p><button class="btn" data-act="migrate">نقل البيانات الآن</button></div>`;
   }
@@ -878,12 +886,12 @@ function vMore() {
 function bindMore() {
   bindSeg('th', v => { LS.set('theme', v); applyTheme(); });
   picker($('#pme'), { value: P(S.me), onPick: p => p && setMe(p.id), ph: 'ابحث عن اسمك' });
-  picker($('#proot'), { value: P(S.myRoot) || null, onPick: p => p && setMyRoot(p.id), ph: 'ابحث عن الجد' });
+  picker($('#proot'), { ...rootPick(), value: P(S.myRoot) || null, onPick: p => p && setMyRoot(p.id), ph: 'ابحث عن الجد' });
   if (!isAdmin()) return;
   $('#st').addEventListener('change', e => saveTree({ title: e.target.value.trim() }));
-  picker($('#sr'), { value: P(S.tree.rootId) || roots()[0], filter: p => p.gender === 'm', onPick: p => p && saveTree({ rootId: p.id }), ph: 'ابحث عن الجد' });
+  picker($('#sr'), { ...rootPick(), value: P(S.tree.rootId) || roots()[0], onPick: p => p && saveTree({ rootId: p.id }), ph: 'ابحث عن الجد' });
   (S.tree.families || []).forEach((f, i) => {
-    picker($('#famr' + i), { value: P(f.rootId), filter: p => p.gender === 'm', onPick: p => { if (!p) return; const F = [...S.tree.families]; F[i] = { ...F[i], rootId: p.id, name: F[i].name && F[i].name !== 'عائلة جديدة' ? F[i].name : (famOf(p) || p.name) }; saveTree({ families: F }); }, ph: 'الجد الأكبر لهذه العائلة' });
+    picker($('#famr' + i), { ...rootPick(f.name), value: P(f.rootId), onPick: p => { if (!p) return; const F = [...S.tree.families]; F[i] = { ...F[i], rootId: p.id, name: F[i].name && F[i].name !== 'عائلة جديدة' ? F[i].name : (famOf(p) || p.name) }; saveTree({ families: F }); }, ph: 'الجد الأكبر لهذه العائلة' });
   });
   document.querySelectorAll('.famn').forEach(inp => inp.addEventListener('change', () => { const F = [...S.tree.families]; F[+inp.dataset.i] = { ...F[+inp.dataset.i], name: inp.value.trim() }; saveTree({ families: F }); }));
   picker($('#sc'), { value: P(S.tree.centerId), onPick: p => p && saveTree({ centerId: p.id }), ph: 'ابحث عن الشخص' });
