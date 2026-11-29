@@ -160,28 +160,39 @@ function parse(text) {
   let family = ''; if (out.length >= 2 && /^ال/.test(out[out.length - 1])) family = out.pop();
   return { chain: out, family };
 }
-function plan(text, gender, choice = 0) {
+function plan(text, gender, choice = null) {
   const { chain, family } = parse(text); if (!chain.length) return null;
   const people = [...S.P.values()];
   const anc = (p, rest) => { let c = p, s = 0; for (const nm of rest) { const f = P(c.fatherId); if (!f) break; if (N(f.name) !== N(nm)) return null; s++; c = f; } return { s, top: c }; };
   const fo = p => { if (!family) return true; const f = famOf(p); return !f || N(f) === N(family); };
+  const famExact = p => !!family && N(famOf(p)) === N(family);
   const find = (i, gd) => people.filter(p => p.gender === gd && N(p.name) === N(chain[i]) && fo(p)).map(p => { const a = anc(p, chain.slice(i + 1)); return a && { p, ...a }; }).filter(Boolean);
   const full = find(0, gender).filter(x => x.s === chain.length - 1 && (chain.length > 1 || (family && famOf(x.p))));
   const dup = full[0] || null, dups = full.map(x => x.p);
   let k = -1, cands = [];
-  for (let i = 1; i < chain.length; i++) { const c = find(i, 'm'); if (c.length) { k = i; const b = Math.max(...c.map(x => x.s)); cands = c.filter(x => x.s === b); break; } }
+  for (let i = 1; i < chain.length; i++) { const c = find(i, 'm'); if (c.length) { k = i; cands = c.sort((x, y) => (famExact(y.p) - famExact(x.p)) || (y.s - x.s) || (dc(y.p.id) - dc(x.p.id))); break; } }
+  // الافتراضي: الربط فقط إذا تطابقت العائلة أو اسم الجد؛ وإلا شخص جديد
+  const defIdx = cands.length && (famExact(cands[0].p) || cands[0].s > 0) ? 0 : -1;
+  const sel = choice == null ? defIdx : choice;
+  const kFound = k;
+  if (sel < 0 || sel >= cands.length) k = -1;
+  const allCands = cands;
   const ops = []; let steps = [], fam = family, parent = null, selfId = null;
   const below = n => { for (let j = n - 1; j >= 0; j--) { const id = rid(); ops.push({ op: 'add', id, data: mk(chain[j], j === 0 ? gender : 'm', parent, fam) }); parent = id; if (j === 0) selfId = id; } };
   if (k > 0) {
-    const sel = cands[Math.min(choice, cands.length - 1)]; fam = fam || famOf(sel.p);
-    const extra = chain.slice(k + 1 + sel.s); let top = null;
+    const sel_ = cands[sel]; const sel2 = sel_; fam = fam || famOf(sel2.p);
+    const extra = chain.slice(k + 1 + sel2.s); let top = null;
     for (let j = extra.length - 1; j >= 0; j--) { const id = rid(); ops.push({ op: 'add', id, data: mk(extra[j], 'm', top, fam) }); top = id; }
-    if (top) ops.push({ op: 'patch', id: sel.top.id, data: { fatherId: top } });
-    const ex = []; let c = sel.p; for (let j = 0; j <= sel.s && c; j++) { ex.push({ n: c.name, old: 1 }); c = P(c.fatherId); }
+    if (top) ops.push({ op: 'patch', id: sel2.top.id, data: { fatherId: top } });
+    const ex = []; let c = sel2.p; for (let j = 0; j <= sel2.s && c; j++) { ex.push({ n: c.name, old: 1 }); c = P(c.fatherId); }
     steps = [...chain.slice(0, k).map(n => ({ n, old: 0 })), ...ex, ...extra.map(n => ({ n, old: 0 }))];
-    parent = sel.p.id; below(k);
+    parent = sel2.p.id; below(k);
   } else { steps = chain.map(n => ({ n, old: 0 })); below(chain.length); }
-  return { ops, selfId, steps, dup, dups, cands, k, fam, chain };
+  return { ops, selfId, steps, dup, dups, cands: allCands, k, kAnc: kFound, sel, fam, chain };
+}
+function describe(p) {
+  const sp = (p.spouses || []).map(P).filter(Boolean).map(s => shown(s)).slice(0, 2), ks = (S.kidsOf.get(p.id) || []).map(k => k.name).slice(0, 3);
+  return [nasab(p, 4), sp.length ? g(p, 'زوجته: ', 'زوجها: ') + sp.join('، ') : '', ks.length ? 'أبناؤه: ' + ks.join('، ') + ((S.kidsOf.get(p.id) || []).length > 3 ? '…' : '') : ''].filter(Boolean).join(' — ');
 }
 function planHTML(pl, mode) {
   if (!pl) return '';
@@ -193,12 +204,12 @@ function planHTML(pl, mode) {
   let h = `<div class="pv"><div class="steps">${pl.steps.map((s, i) => `${i ? '<span class="sep">←</span>' : ''}<span class="st ${s.old ? 'old' : 'new'}">${esc(s.n)}</span>`).join('')}${pl.fam ? `<span class="st">${esc(pl.fam)}</span>` : ''}</div>`;
   const olds = pl.steps.filter(s => s.old).length, news = pl.ops.filter(o => o.op === 'add').length;
   h += `<p class="muted">${olds ? `مربوط بـ ${num(olds)} من الموجودين في الشجرة · ` : 'لا يوجد أجداد مطابقون، ستُضاف السلسلة كاملة · '}جديد: ${num(news)}</p>`;
-  if (pl.cands.length > 1) h += `<label>يوجد أكثر من «${esc(pl.chain[pl.k])}»، اختر المقصود:</label><select class="in" id="pch">${pl.cands.map((c, i) => `<option value="${i}">${esc(nasab(c.p, 4))}</option>`).join('')}</select>`;
+  if (pl.cands.length) { const nm = pl.chain[pl.kAnc > 0 ? pl.kAnc : 1]; h += `<label>«${esc(nm)}» ${pl.cands.length > 1 ? `يوجد منه ${num(pl.cands.length)} في الشجرة` : 'موجود في الشجرة'}. هل هو المقصود؟</label><select class="in" id="pch">${pl.cands.map((c, i) => `<option value="${i}" ${pl.sel === i ? 'selected' : ''}>${esc(describe(c.p))}</option>`).join('')}<option value="-1" ${pl.sel < 0 ? 'selected' : ''}>➕ ${esc(nm)} جديد (شخص آخر غير الموجودين)</option></select>`; }
   if (pl.dup && mode === 'add') h += `<p class="warn">يوجد في الشجرة شخص مطابق: <button class="chip" data-open="${esc(pl.dup.p.id)}">${esc(nasab(pl.dup.p, 4))}</button></p>`;
   return h + '</div>';
 }
 function bindPlanBox(inp, box, getGender, mode, onPlan, target) {
-  let choice = 0, pick = null;
+  let choice = null, pick = null;
   const mkp = () => {
     const pl = plan(inp.value, getGender(), choice); if (!pl) return pl;
     pl.target = target;
@@ -213,11 +224,11 @@ function bindPlanBox(inp, box, getGender, mode, onPlan, target) {
   };
   const upd = () => {
     const pl = mkp(); box.innerHTML = planHTML(pl, mode);
-    const s = box.querySelector('#pch'); if (s) { s.value = String(choice); s.onchange = () => { choice = +s.value; upd(); }; }
+    const s = box.querySelector('#pch'); if (s) { s.onchange = () => { choice = +s.value; upd(); }; }
     box.querySelectorAll('input[name=lk]').forEach(r => r.addEventListener('change', () => { pick = +r.value; }));
     onPlan && onPlan(pl);
   };
-  inp.addEventListener('input', () => { choice = 0; pick = null; upd(); });
+  inp.addEventListener('input', () => { choice = null; pick = null; upd(); });
   return { upd, get: () => mkp() };
 }
 function picker(box, { filter = () => true, onPick, ph = 'اكتب للبحث…', value = null, sort = null, meta = null, suggest = null }) {
@@ -230,7 +241,7 @@ function picker(box, { filter = () => true, onPick, ph = 'اكتب للبحث…
     if (!t.length) { if (suggest) show(suggest().slice(0, 8), 'الأكبر ذرية'); else o.innerHTML = ''; onPick(null); return; }
     let r = [...S.P.values()].filter(p => filter(p) && t.every(x => skey(p).includes(x)));
     if (sort) r.sort(sort);
-    show(r.slice(0, 8));
+    show(r.slice(0, 30));
   });
   if (suggest) inp.addEventListener('focus', () => { if (!inp.value || (value && inp.value === nasab(value, 3))) { show(suggest().slice(0, 8), 'الأكبر ذرية'); } });
   o.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (!b) return; e.stopPropagation(); const p = P(b.dataset.id); inp.value = nasab(p, 3); o.innerHTML = ''; onPick(p); });

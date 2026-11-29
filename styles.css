@@ -259,3 +259,5 @@ nav.tabs button[aria-current=page]{color:var(--g2);background:var(--soft);font-w
 .ordbtns{display:flex;flex-direction:column;gap:4px}
 .ordbtns button{width:40px;height:22px;border:1px solid var(--line);background:var(--card);border-radius:8px;font-size:11px;line-height:1;padding:0}
 .qrow.moved{outline:2px solid var(--gold)}
+.opts{max-height:320px;overflow-y:auto}
+#pch{white-space:normal;height:auto;min-height:48px}
