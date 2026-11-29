@@ -26,9 +26,10 @@ applyTheme();
 const S = {
   user: null, screen: 'loading', myTrees: [], treeId: null, tree: {}, role: 'viewer',
   members: new Map(), base: new Map(), props: [], P: new Map(), kidsOf: new Map(), dcm: new Map(),
-  unsub: [], loaded: false, joinCode: null
+  unsub: [], loaded: false, joinCode: null,
+  chunkCount: new Map(), photos: new Map(), pchunkOf: new Map(), pcount: new Map(), storage: 0
 };
-const ui = { tab: 'tree', view: LS.get('view') || 'family', focus: null, fUp: 3, fexp: new Set(), addMode: LS.get('addMode') !== '0', root: null, exp: new Set(), q: '', rel: [null, null], sheet: null, cardId: null, inited: false, openWhen: null, last: null, cz: null, dragged: false };
+const ui = { fam: -1, searchAll: false, tab: 'tree', view: LS.get('view') || 'family', focus: null, fUp: 3, fexp: new Set(), addMode: LS.get('addMode') !== '0', root: null, exp: new Set(), q: '', rel: [null, null], sheet: null, cardId: null, inited: false, openWhen: null, last: null, cz: null, dragged: false };
 
 /* ================= نموذج البيانات ================= */
 function applyLocal(M, ops, pending) {
@@ -41,7 +42,7 @@ function applyLocal(M, ops, pending) {
   }
 }
 function rebuild() {
-  S.P = new Map([...S.base].map(([k, v]) => [k, { ...v }]));
+  S.P = new Map([...S.base].map(([k, v]) => [k, S.storage === 2 ? { ...v, photo: S.photos.get(k) || null } : { ...v }]));
   if (S.role === 'editor') for (const it of S.props) applyLocal(S.P, it.ops || [], true);
   S.kidsOf = new Map(); S.dcm = new Map();
   for (const p of S.P.values()) for (const k of [p.fatherId, p.motherId]) if (k && S.P.has(k)) { if (!S.kidsOf.has(k)) S.kidsOf.set(k, []); S.kidsOf.get(k).push(p); }
@@ -72,6 +73,7 @@ const tp = sub => `trees/${S.treeId}/${sub}`;
 
 /* ================= الكتابة ================= */
 function opsToBatch(ops) {
+  if (S.storage === 2) return opsToChunks(ops);
   const out = [], known = new Set(S.base.keys());
   for (const o of ops) {
     if (o.op === 'add') { out.push({ t: 'set', path: tp('people/' + o.id), data: o.data }); known.add(o.id); }
@@ -91,6 +93,59 @@ async function submit(ops, summary) {
 }
 const mk = (name, gender, fatherId, family) => ({ name, gender, fatherId: fatherId || null, motherId: null, family: family || '', spouses: [], at: Date.now() + (seq++), by: S.user ? S.user.uid : '' });
 const myName = () => (S.user && (S.user.displayName || S.user.phoneNumber || S.user.email)) || 'عضو';
+
+/* ---------- الحفظ المجمّع: كل ~٣٠٠ شخص في مستند، والصور في مستندات منفصلة ---------- */
+const CAP = 300, PCAP = 40;
+function opsToChunks(ops, fresh) {
+  const loc = new Map(fresh ? [] : [...S.base].map(([k, v]) => [k, v._c]));
+  const counts = new Map(fresh ? [] : S.chunkCount), pcounts = new Map(fresh ? [] : S.pcount), ploc = new Map(fresh ? [] : S.pchunkOf);
+  const M = new Map(fresh ? [] : [...S.base].map(([k, v]) => [k, { spouses: v.spouses || [] }]));
+  const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const alloc = (cnt, cap, pre) => { for (const [c, n] of cnt) if (n < cap) { cnt.set(c, n + 1); return c; } const c = newId(pre); cnt.set(c, 1); return c; };
+  const W = new Map(), PW = new Map();
+  const dels = new Set();
+  const put = (c, pid, obj) => { if (!c) return; if (!W.has(c)) W.set(c, {}); const m = W.get(c); if (obj === null) { dels.add(pid); m[pid] = fb.deleteField(); return; } if (dels.has(pid)) { dels.delete(pid); m[pid] = {}; } m[pid] = Object.assign(m[pid] || {}, obj); };
+  const putPhoto = (pid, v) => { let c = ploc.get(pid); if (!c) { if (!v) return; c = alloc(pcounts, PCAP, 'p'); ploc.set(pid, c); } if (!PW.has(c)) PW.set(c, {}); PW.get(c)[pid] = v || fb.deleteField(); };
+  const setSp = (x, arr) => { if (!loc.has(x)) return; M.set(x, { spouses: arr }); put(loc.get(x), x, { spouses: arr }); };
+  for (const o of ops) {
+    if (o.op === 'add') { const c = alloc(counts, CAP, 'c'); loc.set(o.id, c); const { photo, id, _c, pending, ...rest } = o.data; put(c, o.id, rest); M.set(o.id, { spouses: rest.spouses || [] }); if (photo) putPhoto(o.id, photo); }
+    else if (o.op === 'patch') { if (!loc.has(o.id)) continue; const { photo, ...rest } = o.data; if (Object.keys(rest).length) put(loc.get(o.id), o.id, rest); if ('photo' in o.data) putPhoto(o.id, photo); if (rest.spouses) M.set(o.id, { spouses: rest.spouses }); }
+    else if (o.op === 'spouse') { for (const [x, y] of [[o.a, o.b], [o.b, o.a]]) { const s = (M.get(x) || {}).spouses || []; if (!s.includes(y)) setSp(x, [...s, y]); } }
+    else if (o.op === 'unspouse') { for (const [x, y] of [[o.a, o.b], [o.b, o.a]]) { const s = (M.get(x) || {}).spouses || []; if (s.includes(y)) setSp(x, s.filter(z => z !== y)); } }
+    else if (o.op === 'del') { for (const [x, v] of M) if (x !== o.id && (v.spouses || []).includes(o.id)) setSp(x, v.spouses.filter(z => z !== o.id)); if (loc.has(o.id)) put(loc.get(o.id), o.id, null); if (ploc.has(o.id)) putPhoto(o.id, null); loc.delete(o.id); M.delete(o.id); }
+  }
+  return [...[...W].map(([c, people]) => ({ t: 'set', path: tp('chunks/' + c), data: { people }, merge: true })), ...[...PW].map(([c, photos]) => ({ t: 'set', path: tp('photos/' + c), data: { photos }, merge: true }))];
+}
+let dataUnsub = [];
+function subscribeData(storage) {
+  dataUnsub.forEach(u => u && u()); dataUnsub = []; S.storage = storage; S.loaded = false;
+  if (storage === 2) {
+    let chunks = new Map();
+    dataUnsub.push(fb.watchCol(tp('chunks'), r => {
+      chunks = new Map(r.map(d => [d.id, d.people || {}]));
+      const B = new Map(); S.chunkCount = new Map();
+      for (const [c, people] of chunks) { let n = 0; for (const [pid, d] of Object.entries(people)) { if (!d) continue; B.set(pid, { ...d, id: pid, _c: c }); n++; } S.chunkCount.set(c, n); }
+      S.base = B; S.loaded = true; rebuild();
+    }, e => console.error(e)));
+    dataUnsub.push(fb.watchCol(tp('photos'), r => {
+      S.photos = new Map(); S.pchunkOf = new Map(); S.pcount = new Map();
+      for (const d of r) { let n = 0; for (const [pid, v] of Object.entries(d.photos || {})) { if (!v) continue; S.photos.set(pid, v); S.pchunkOf.set(pid, d.id); n++; } S.pcount.set(d.id, n); }
+      if (S.loaded) rebuild();
+    }, () => {}));
+  } else dataUnsub.push(fb.watchCol(tp('people'), r => { S.base = new Map(r.map(p => [p.id, p])); S.loaded = true; rebuild(); }, e => console.error(e)));
+}
+async function migrateStorage() {
+  if (S.storage === 2) return;
+  const people = [...S.base.values()];
+  const ops = opsToChunks(people.map(p => ({ op: 'add', id: p.id, data: { ...p } })), true);
+  try {
+    toast('جارٍ نقل البيانات…');
+    await fb.batch(ops);
+    await fb.update('trees/' + S.treeId, { storage: 2 });
+    await fb.batch(people.map(p => ({ t: 'delete', path: tp('people/' + p.id) })));
+    toast(`تم تحسين الحفظ لـ ${num(people.length)} شخصاً ✓`);
+  } catch (e) { console.error(e); toast('تعذّر النقل. تأكد من تحديث قواعد الحماية ثم حاول مجدداً'); }
+}
 
 /* ================= محرك الأسماء الذكي ================= */
 function parse(text) {
@@ -325,7 +380,7 @@ async function createTree() {
   const title = $('#nt').value.trim(); if (!title) return toast('اكتب اسم الشجرة');
   const id = rid();
   try {
-    await fb.set('trees/' + id, { title, ownerUid: S.user.uid, createdAt: Date.now(), rootId: null, hideFemPhotos: false, hideFemNames: false });
+    await fb.set('trees/' + id, { title, ownerUid: S.user.uid, createdAt: Date.now(), rootId: null, hideFemPhotos: false, hideFemNames: false, storage: 2 });
     await fb.set(`trees/${id}/members/${S.user.uid}`, { role: 'admin', name: myName(), contact: S.user.phoneNumber || S.user.email || '', joinedAt: Date.now() });
     await fb.set('users/' + S.user.uid, { trees: fb.arrayUnion(id) }, true);
     openTree(id);
@@ -333,11 +388,12 @@ async function createTree() {
 }
 
 /* ================= فتح شجرة والاشتراك في بياناتها ================= */
-function closeTree() { S.unsub.forEach(u => u && u()); S.unsub = []; S.base = new Map(); S.props = []; S.members = new Map(); S.tree = {}; S.loaded = false; ui.inited = false; ui.exp.clear(); ui.root = null; ui.focus = null; ui.fexp.clear(); ui.cz = null; S.me = null; S.myRoot = null; }
+function closeTree() { S.unsub.forEach(u => u && u()); S.unsub = []; S.storage = 0; S.photos = new Map(); S.base = new Map(); S.props = []; S.members = new Map(); S.tree = {}; S.loaded = false; ui.inited = false; ui.exp.clear(); ui.root = null; ui.focus = null; ui.fexp.clear(); ui.cz = null; S.me = null; S.myRoot = null; }
 function openTree(id) {
-  closeTree(); S.treeId = id; LS.set('lastTree', id); S.screen = 'tree'; ui.tab = 'tree'; renderApp();
+  closeTree(); S.treeId = id; LS.set('lastTree', id); S.screen = 'tree'; ui.tab = 'tree'; const fs = LS.get('fam:' + id); ui.fam = fs == null ? 0 : +fs; renderApp();
   const lost = () => { toast('لم تعد عضواً في هذه الشجرة'); fb.set('users/' + S.user.uid, { trees: fb.arrayRemove(id) }, true).catch(() => {}); LS.set('lastTree', ''); goHome(); };
-  S.unsub.push(fb.watchDoc('trees/' + id, t => { if (!t) return lost(); S.tree = t; ui.last = ui.tab === 'more' ? null : ui.last; renderTree(); }, lost));
+  S.unsub.push(fb.watchDoc('trees/' + id, t => { if (!t) return lost(); S.tree = t; const st = t.storage === 2 ? 2 : 1; if (st !== S.storage) subscribeData(st); ui.last = ui.tab === 'more' ? null : ui.last; renderTree(); }, lost));
+  S.unsub.push(() => { dataUnsub.forEach(u => u && u()); dataUnsub = []; });
   let propUnsub = null, memUnsub = null, myRole = null;
   S.unsub.push(() => { propUnsub && propUnsub(); memUnsub && memUnsub(); });
   S.unsub.push(fb.watchDoc(`trees/${id}/members/${S.user.uid}`, m => {
@@ -354,7 +410,6 @@ function openTree(id) {
     ui.last = null; rebuild();
   }, lost));
   fb.get('users/' + S.user.uid).then(u => { const m = u && u.links && u.links[id], rr = u && u.roots && u.roots[id]; if (rr) S.myRoot = rr; if (m) { S.me = m; ui.cz = null; } if (m || rr) { ui.last = null; renderTree(true); } });
-  S.unsub.push(fb.watchCol(tp('people'), r => { S.base = new Map(r.map(p => [p.id, p])); S.loaded = true; rebuild(); }, e => console.error(e)));
 }
 function goHome() { closeTree(); closeSheet(); S.treeId = null; S.screen = 'home'; S._homeShown = true; renderApp(); }
 
@@ -373,7 +428,7 @@ function renderTree(force) {
   $('#sub').textContent = S.loaded ? `${num(S.P.size)} شخصاً` : 'جارٍ التحميل…';
   $('#rolep').textContent = ROLE[S.role] || '';
   const nIss = isAdmin() && S.loaded ? treeIssues().length : 0;
-  const ban = nIss ? `وجدنا ${num(nIss)} ملاحظة في روابط الشجرة وأسمائها. راجعها من «المزيد ← فحص الشجرة».` : S.role === 'editor' ? 'أنت مساهم: ما تضيفه يظهر لك بإطار ذهبي متقطع حتى يوافق عليه المشرف.' : S.role === 'viewer' ? 'وضع العرض فقط.' : '';
+  const ban = isAdmin() && S.loaded && S.storage === 1 && S.base.size > 50 ? 'حسّن سرعة الحفظ وقلّل الاستهلاك من «المزيد ← تحسين الحفظ».' : nIss ? `وجدنا ${num(nIss)} ملاحظة في روابط الشجرة وأسمائها. راجعها من «المزيد ← فحص الشجرة».` : S.role === 'editor' ? 'أنت مساهم: ما تضيفه يظهر لك بإطار ذهبي متقطع حتى يوافق عليه المشرف.' : S.role === 'viewer' ? 'وضع العرض فقط.' : '';
   $('#ban').hidden = !ban; $('#ban').textContent = ban;
   $('#fab').hidden = !canW() || !['tree', 'rel'].includes(ui.tab);
   const pend = S.props.length;
@@ -397,6 +452,7 @@ function renderTree(force) {
 }
 function vTree() {
   return `<div class="srch"><input id="q" class="in" type="search" placeholder="ابحث بالاسم أو النسب، مثل: سعد خليفة" value="${esc(ui.q)}"></div>
+  <div class="fams" id="fams">${famsHTML()}</div>
   <div class="tools">${seg('vw', [['family', 'العائلة'], ['chart', 'الذرية'], ['list', 'قائمة']], ui.view)}<span class="sp"></span><span id="vtools">${viewTools()}</span></div><div id="tv">${treeBody()}</div>`;
 }
 function viewTools() {
@@ -408,17 +464,20 @@ function treeBody() {
   if (!S.loaded) return '<p class="muted pad">جارٍ تحميل الشجرة…</p>';
   if (ui.q.trim()) {
     const t = ui.q.split(/\s+/).filter(w => w && !STOP.includes(w)).map(N);
-    const r = [...S.P.values()].filter(p => { const k = skey(p); return t.every(x => k.includes(x)); }).slice(0, 80);
-    return `<div class="list">${r.map(p => `<button class="li" data-open="${esc(p.id)}">${av(p, 42)}<span><b>${esc(nasab(p, 4))}</b><small>${dc(p.id) ? 'الذرية: ' + num(dc(p.id)) : ''}</small></span></button>`).join('') || '<p class="muted pad">لا توجد نتائج</p>'}</div>`;
+    const fr = famRoot(), lim = fr && !ui.searchAll ? famSet(fr) : null;
+    const r = [...S.P.values()].filter(p => (!lim || lim.has(p.id)) && t.every(x => skey(p).includes(x))).slice(0, 80);
+    const note = fr ? `<p class="muted" style="margin:0 0 8px;font-size:14px">${ui.searchAll ? 'البحث في كل الشجرة.' : `البحث داخل عائلة ${esc(fams()[ui.fam].name || '')}.`} <button class="lnk" data-act="searchscope">${ui.searchAll ? 'البحث داخل العائلة فقط' : 'البحث في الكل'}</button></p>` : '';
+    return note + `<div class="list">${r.map(p => `<button class="li" data-open="${esc(p.id)}">${av(p, 42)}<span><b>${esc(nasab(p, 4))}</b><small>${dc(p.id) ? 'الذرية: ' + num(dc(p.id)) : ''}</small></span></button>`).join('') || '<p class="muted pad">لا توجد نتائج</p>'}</div>`;
   }
   if (!S.P.size) return `<div class="empty">${TREE_ART.replace(/#e7d3a6/g, 'var(--g2)')}<h2 class="sec">الشجرة فارغة</h2><p class="muted">${canW() ? 'اضغط زر الإضافة واكتب اسم أحد الأحفاد كاملاً، وسيُبنى نسبه تلقائياً.' : 'لم تتم إضافة أحد بعد.'}</p>${isAdmin() ? '<button class="btn alt" data-tab="more">أو استورد بياناتك السابقة</button>' : ''}</div>`;
   if (ui.view === 'family') return familyBody();
-  const rs = ui.root && S.P.has(ui.root) ? [P(ui.root)] : roots();
+  const fr = famRoot();
+  const rs = ui.root && S.P.has(ui.root) ? [P(ui.root)] : fr ? [fr] : roots();
   if (!rs[0]) return '';
   let h = ui.root && S.P.has(ui.root) ? `<div class="branch"><span>فرع <b>${esc(nasab(P(ui.root), 2))}</b></span><button class="chipbtn" data-act="unroot">عرض الشجرة كاملة</button></div>` : '';
   if (ui.view === 'chart') { const L = chartLayout(rs[0]); return h + chartBox(chartSVG(rs[0], L), L.W, L.H, L.W / 2, 0, 'top'); }
   h += `<ul class="tr">${treeHTML(rs[0], new Set())}</ul>`;
-  const rest = rs.slice(1);
+  const rest = fr || ui.root ? [] : rs.slice(1);
   if (rest.length) h += `<h3 class="sec">عوائل وفروع مرتبطة</h3><p class="muted" style="margin-top:0">أصهار وأنساب دخلوا الشجرة بالزواج، مع أصولهم.</p><ul class="tr">${rest.map(p => treeHTML(p, new Set())).join('')}</ul>`;
   return h;
 }
@@ -435,6 +494,16 @@ function treeHTML(p, path) {
   }
   return h + '</li>';
 }
+
+/* ---------- العوائل: أزرار فوق الشجرة، لكل عائلة جدها الأكبر ---------- */
+const fams = () => (S.tree.families || []).filter(f => f && f.rootId && S.P.has(f.rootId));
+function famRoot() { const f = fams()[ui.fam]; return ui.fam >= 0 && f ? P(f.rootId) : null; }
+function famSet(root) { const s = new Set([root.id]); const st = [root.id]; while (st.length) { const c = st.pop(); for (const k of S.kidsOf.get(c) || []) if (!s.has(k.id)) { s.add(k.id); st.push(k.id); } } for (const id of [...s]) for (const sp of (P(id) || {}).spouses || []) s.add(sp); return s; }
+function famsHTML() {
+  const F = fams(); if (!F.length) return '';
+  return F.map((f, i) => `<button class="fam${ui.fam === i ? ' on' : ''}" data-famsel="${i}">${esc(f.name || famOf(P(f.rootId)))}<small>${num(dc(f.rootId) + 1)}</small></button>`).join('') + `<button class="fam${ui.fam < 0 ? ' on' : ''}" data-famsel="-1">الكل<small>${num(S.P.size)}</small></button>`;
+}
+function suggestFams() { const seen = new Set(), out = []; for (const r of [...roots()].filter(r => dc(r.id) > 0).sort((x, y) => dc(y.id) - dc(x.id))) { const n = famOf(r) || r.name; if (seen.has(N(n))) continue; seen.add(N(n)); out.push({ name: n, rootId: r.id }); if (out.length >= 4) break; } return out; }
 
 /* ---------- الرسم البياني للشجرة ---------- */
 const CW = 150, CH = 66, GX = 14, GY = 46;
@@ -558,6 +627,7 @@ function chartBox(inner, W, H, fx, fy, mode) {
 }
 function afterTreeBody() {
   const vt = $('#vtools'); if (vt) vt.innerHTML = viewTools();
+  const fm = $('#fams'); if (fm) fm.innerHTML = famsHTML();
   const mp = $('#mepick'); if (mp) picker(mp, { onPick: p => p && setMe(p.id), ph: 'أو ابحث عن اسمك' });
   const svg = $('#csv'); if (!svg) return;
   const g0 = $('#cg'), d = svg.dataset, W = +d.w, H = +d.h;
@@ -591,7 +661,7 @@ function afterTreeBody() {
 function printChart() {
   let inner, W, H, sub;
   if (ui.view === 'family') { const F = famFocus(); if (!F) return toast('الشجرة فارغة'); const sv = ui.addMode; ui.addMode = false; const L = familyLayout(F); ui.addMode = sv; inner = L.svg; W = L.W; H = L.H; sub = 'عائلة ' + nasab(F, 2); }
-  else { const rs = ui.root && S.P.has(ui.root) ? [P(ui.root)] : roots(); if (!rs[0]) return toast('الشجرة فارغة'); const L = chartLayout(rs[0]); inner = chartSVG(rs[0], L); W = L.W; H = L.H; sub = 'ذرية ' + nasab(rs[0], 2); }
+  else { const rs = ui.root && S.P.has(ui.root) ? [P(ui.root)] : famRoot() ? [famRoot()] : roots(); if (!rs[0]) return toast('الشجرة فارغة'); const L = chartLayout(rs[0]); inner = chartSVG(rs[0], L); W = L.W; H = L.H; sub = 'ذرية ' + nasab(rs[0], 2); }
   $('#print').innerHTML = `<h1>${esc(S.tree.title || 'شجرة العائلة')}</h1><p>${esc(sub)} · ${num(S.P.size)} شخصاً · ${esc(new Date().toLocaleDateString('ar-SA', { dateStyle: 'long' }))}</p><svg viewBox="-10 -10 ${W + 20} ${H + 20}" direction="rtl" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
   setTimeout(() => window.print(), 200);
 }
@@ -673,11 +743,12 @@ function opsList(ops) {
     const f = d.fatherId ? (S.base.has(d.fatherId) ? nasab(P(d.fatherId), 2) : (pend.get(d.fatherId) || {}).name) : '';
     return `<b>${esc(d.name)}${f ? ' ' + (d.gender === 'f' ? 'بنت' : 'بن') + ' ' + esc(f) : ''}</b> <span class="newtag">جديد</span>`;
   };
-  const FL = { name: 'الاسم', gender: 'الجنس', fatherId: 'الأب', motherId: 'الأم', family: 'العائلة', birth: 'الميلاد', death: 'الوفاة', deceased: 'الوفاة', notes: 'ملاحظات', photo: 'الصورة' };
+  const FL = { name: 'الاسم', gender: 'الجنس', fatherId: 'الأب', motherId: 'الأم', family: 'العائلة', birth: 'الميلاد', death: 'الوفاة', deceased: 'الوفاة', notes: 'ملاحظات', photo: 'الصورة', at: 'الترتيب بين الإخوة' };
   const val = (k, v) => {
     if (k === 'gender') return v === 'f' ? 'أنثى' : 'ذكر';
     if (k === 'deceased') return v ? 'متوفى' : 'على قيد الحياة';
     if (k === 'photo') return v ? 'صورة جديدة' : 'بدون صورة';
+    if (k === 'at') return '…';
     if (k === 'fatherId' || k === 'motherId') return v ? null : 'بدون';
     return v == null || v === '' ? '—' : String(v);
   };
@@ -786,6 +857,13 @@ function vMore() {
   <h2 class="sec">طباعة وتصدير</h2><div class="row"><button class="btn" data-act="print" style="margin-top:0">طباعة الشجرة / حفظ PDF</button><button class="btn alt" data-act="export" style="margin-top:0">تنزيل نسخة احتياطية</button></div>
   <p class="muted" style="font-size:14px">تُطبع الشجرة كما تظهر في عرض «رسم». وسّع الفروع التي تريدها قبل الطباعة.</p>`;
   if (isAdmin()) { const is = treeIssues(); h += `<h2 class="sec">فحص الشجرة</h2>${is.length ? `<p class="warn" style="margin-top:0">وجدنا ${num(is.length)} ملاحظة في الروابط والأسماء:</p>${is.length > 1 ? `<button class="btn alt" data-act="fixall" style="margin-top:0;margin-bottom:10px">إصلاح الكل (${num(is.length)})</button>` : ''}<div class="list">${is.slice(0, 50).map((x, i) => `<div class="li">${av(x.p, 36)}<span><b>${esc(nasab(x.p, 2))}</b><small>${esc(x.text)}</small></span><span class="end row">${x.ops ? `<button class="chipbtn" data-fix="${i}">${esc(x.fixText)}</button>` : x.act ? `<button class="chipbtn" data-act="${x.act}" data-id="${esc(x.p.id)}">تصحيح</button>` : ''}<button class="chipbtn" data-open="${esc(x.p.id)}">فتح</button></span></div>`).join('')}</div>` : '<p class="muted" style="margin-top:0">لا توجد أخطاء في الروابط ✓</p>'}`; }
+  if (isAdmin()) {
+    const F = S.tree.families || [];
+    h += `<h2 class="sec">العوائل</h2><div class="card"><p class="muted" style="margin-top:0">تظهر أزراراً فوق الشجرة. لكل عائلة اسم وجد أكبر تبدأ منه قائمتها.</p>
+    ${F.map((f, i) => `<div class="famrow"><input class="in famn" data-i="${i}" value="${esc(f.name || '')}" placeholder="اسم العائلة"><div id="famr${i}" style="margin-top:6px"></div><button class="lnk dzb" data-famdel="${i}">حذف هذه العائلة</button></div>`).join('')}
+    <div class="row">${!F.length && suggestFams().length ? `<button class="btn" data-act="famsuggest" style="margin-top:6px">اقتراح تلقائي: ${esc(suggestFams().map(f => f.name).join(' و '))}</button>` : ''}<button class="btn alt" data-act="famadd" style="margin-top:6px">إضافة عائلة</button></div></div>`;
+    if (S.storage !== 2) h += `<h2 class="sec">تحسين الحفظ</h2><div class="card" style="border-color:var(--gold)"><p style="margin-top:0">الشجرة محفوظة بالطريقة القديمة (مستند لكل شخص). النقل للحفظ المحسّن يقلل القراءات من ${num(S.base.size)} إلى نحو ${num(Math.ceil(S.base.size / CAP) + 1)} في كل فتحة، فيبقى التطبيق مجانياً مع عدد أعضاء أكبر.</p><button class="btn" data-act="migrate">نقل البيانات الآن</button></div>`;
+  }
   if (isAdmin()) h += `<h2 class="sec">إعدادات المشرف</h2><div class="card">
   <label for="st" style="margin-top:0">اسم الشجرة</label><input id="st" class="in" value="${esc(S.tree.title || '')}">
   <label>مركز عرض «العائلة» للجميع <small>(لمن لم يحدد نفسه في الشجرة)</small></label><div id="sc"></div>
@@ -804,6 +882,10 @@ function bindMore() {
   if (!isAdmin()) return;
   $('#st').addEventListener('change', e => saveTree({ title: e.target.value.trim() }));
   picker($('#sr'), { value: P(S.tree.rootId) || roots()[0], filter: p => p.gender === 'm', onPick: p => p && saveTree({ rootId: p.id }), ph: 'ابحث عن الجد' });
+  (S.tree.families || []).forEach((f, i) => {
+    picker($('#famr' + i), { value: P(f.rootId), filter: p => p.gender === 'm', onPick: p => { if (!p) return; const F = [...S.tree.families]; F[i] = { ...F[i], rootId: p.id, name: F[i].name && F[i].name !== 'عائلة جديدة' ? F[i].name : (famOf(p) || p.name) }; saveTree({ families: F }); }, ph: 'الجد الأكبر لهذه العائلة' });
+  });
+  document.querySelectorAll('.famn').forEach(inp => inp.addEventListener('change', () => { const F = [...S.tree.families]; F[+inp.dataset.i] = { ...F[+inp.dataset.i], name: inp.value.trim() }; saveTree({ families: F }); }));
   picker($('#sc'), { value: P(S.tree.centerId), onPick: p => p && saveTree({ centerId: p.id }), ph: 'ابحث عن الشخص' });
   $('#hp').addEventListener('change', e => saveTree({ hideFemPhotos: e.target.checked }));
   $('#hn').addEventListener('change', e => saveTree({ hideFemNames: e.target.checked }));
@@ -820,12 +902,13 @@ async function importData(txt) {
 }
 async function writePeople(people, st) {
   const clean = p => ({ name: String(p.name || ''), gender: p.gender === 'f' ? 'f' : 'm', fatherId: p.fatherId || null, motherId: p.motherId || null, family: p.family || '', spouses: Array.isArray(p.spouses) ? p.spouses : [], at: p.at || 0, birth: p.birth || '', death: p.death || '', deceased: !!p.deceased, notes: p.notes || '', photo: typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : null, by: S.user.uid });
-  const ops = people.filter(p => p.id && /^[\w-]+$/.test(p.id)).map(p => ({ t: 'set', path: tp('people/' + p.id), data: clean(p) }));
+  const valid = people.filter(p => p.id && /^[\w-]+$/.test(p.id));
+  const ops = S.storage === 2 ? opsToChunks(valid.map(p => ({ op: 'add', id: p.id, data: clean(p) }))) : valid.map(p => ({ t: 'set', path: tp('people/' + p.id), data: clean(p) }));
   try {
     toast('جارٍ الاستيراد…');
     await fb.batch(ops);
     const up = {}; if (st && st.rootId) up.rootId = st.rootId; if (st && st.title && !S.tree.title) up.title = st.title; if (Object.keys(up).length) await fb.update('trees/' + S.treeId, up);
-    toast(`تم استيراد ${num(ops.length)} شخصاً`); ui.inited = false; ui.tab = 'tree'; renderTree(true);
+    toast(`تم استيراد ${num(valid.length)} شخصاً`); ui.inited = false; ui.tab = 'tree'; renderTree(true);
   } catch (e) { console.error(e); toast('تعذّر الاستيراد'); }
 }
 
@@ -881,7 +964,7 @@ function importGedcom(txt) {
   $('#ggo').addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = 'جارٍ الاستيراد…'; await writePeople(gedToPeople(g, $('#gsu') ? $('#gsu').checked : false), {}); closeSheet(); });
 }
 function exportData() {
-  const data = { app: 'family-tree', exportedAt: new Date().toISOString(), settings: { title: S.tree.title, rootId: S.tree.rootId }, people: [...S.base.values()] };
+  const data = { app: 'family-tree', exportedAt: new Date().toISOString(), settings: { title: S.tree.title, rootId: S.tree.rootId }, people: [...S.base.values()].map(({ _c, ...p }) => (S.storage === 2 ? { ...p, photo: S.photos.get(p.id) || null } : p)) };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
   a.download = `شجرة-العائلة-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
@@ -967,9 +1050,10 @@ function fKids(rows, parentId, justAdded) {
   const oSel = (val, cls) => `<select class="in ${cls}">${sps.map(s => `<option value="${esc(s.id)}" ${val === s.id ? 'selected' : ''}>${esc(nasab(s, 1))}</option>`).join('')}<option value="" ${!val || !sps.some(s => s.id === val) ? 'selected' : ''}>${oT} غير محدد</option></select>`;
   if (!rows.length) return openCard(parentId);
   sheet(`<h2>${justAdded ? 'تمت الإضافة ✓' : 'تعديل أبناء ' + esc(nasab(par, 1))}</h2><p class="muted">${justAdded ? 'راجع بيانات كل واحد وعدّل ما تحتاج، أو اضغط «تم».' : 'صحّح الأسماء أو الجنس أو حالة الوفاة، أو أزل من أُضيف بالخطأ.'}</p>
+  ${rows.length > 1 ? `<p class="muted" style="font-size:14px">الترتيب من الأكبر إلى الأصغر. حرّك بالسهمين ▲▼${rows.some(r => /\d{3,4}/.test(r.birth || '')) ? ' أو <button class="lnk" id="qbirth">رتّب حسب سنة الميلاد</button>' : ''}.</p>` : ''}
   ${sps.length ? `<label>تعيين ${oT} لكل الأبناء</label><select class="in" id="qall"><option value="">— اختر —</option>${sps.map(s => `<option value="${esc(s.id)}">${esc(nasab(s, 1))}</option>`).join('')}</select>` : ''}
   <div class="qlist">${rows.map((x, i) => { const hasKids = (S.kidsOf.get(x.id) || []).length > 0; return `<div class="qrow ${fem(x) ? 'f' : 'm'}" data-i="${i}">
-    <input class="in qn" value="${esc(x.name)}" aria-label="الاسم">
+    <div class="row qtop"><span class="ordbtns"><button type="button" data-mv="-1" aria-label="أكبر">▲</button><button type="button" data-mv="1" aria-label="أصغر">▼</button></span><input class="in qn" value="${esc(x.name)}" aria-label="الاسم"></div>
     <div class="row" style="margin-top:8px">${seg('qg' + i, [['m', 'ذكر'], ['f', 'أنثى']], x.gender)}
     <label class="chk" style="margin:0"><input type="checkbox" class="qd" ${x.deceased ? 'checked' : ''}> متوفى</label></div>
     <input class="in qb" value="${esc(x.birth || '')}" placeholder="الميلاد (اختياري)" style="margin-top:8px">
@@ -978,6 +1062,9 @@ function fKids(rows, parentId, justAdded) {
     ${hasKids ? '<p class="muted" style="font-size:13px;margin:6px 0 0">لديه أبناء، فلا يُحذف نهائياً. يمكنك فك ربطه فقط.</p>' : ''}</div>`; }).join('')}</div>
   <div class="row"><button class="btn" id="qok">حفظ التعديلات</button><button class="btn alt" data-open="${esc(parentId)}">${justAdded ? 'تم' : 'إلغاء'}</button></div>`, 'form');
   const gs = rows.map(x => x.gender), acts = rows.map(() => 'keep');
+  const ql = document.querySelector('.qlist');
+  ql.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const r = b.closest('.qrow'); if (+b.dataset.mv < 0 && r.previousElementSibling) ql.insertBefore(r, r.previousElementSibling); else if (+b.dataset.mv > 0 && r.nextElementSibling) ql.insertBefore(r.nextElementSibling, r); r.classList.add('moved'); setTimeout(() => r.classList.remove('moved'), 400); });
+  const qb = $('#qbirth'); if (qb) qb.addEventListener('click', () => { const yr = r => { const m = (r.querySelector('.qb').value || '').match(/\d{3,4}/); return m ? +m[0] : Infinity; }; [...ql.children].sort((x, y) => yr(x) - yr(y)).forEach(r => ql.appendChild(r)); toast('رُتّبوا حسب سنة الميلاد'); });
   const qa = $('#qall'); if (qa) qa.addEventListener('change', () => { if (qa.value) document.querySelectorAll('.qo').forEach(s => (s.value = qa.value)); });
   const label = () => { const n = acts.filter(x => x !== 'keep').length; $('#qok').textContent = n ? `حفظ التعديلات (${num(n)} إزالة)` : 'حفظ التعديلات'; };
   rows.forEach((x, i) => {
@@ -986,12 +1073,14 @@ function fKids(rows, parentId, justAdded) {
     bindSeg('qa' + i, v => { acts[i] = v; row().classList.toggle('gone', v !== 'keep'); label(); });
   });
   $('#qok').addEventListener('click', async () => {
-    const ops = [];
+    const ops = [], order = [...document.querySelectorAll('.qrow')].map(r => +r.dataset.i), atMap = new Map();
+    if (order.some((v, k) => v !== k)) { const base = Math.min(...rows.map(r => +r.at || 0)) || Date.now(); order.forEach((idx, k) => atMap.set(idx, base + k)); }
     document.querySelectorAll('.qrow').forEach(r => {
       const i = +r.dataset.i, x = P(rows[i].id) || rows[i];
       if (acts[i] === 'del') { ops.push({ op: 'del', id: x.id }); return; }
       const d = { name: r.querySelector('.qn').value.trim() || x.name, gender: gs[i], deceased: r.querySelector('.qd').checked, birth: r.querySelector('.qb').value.trim() };
       const qo = r.querySelector('.qo'); if (qo) d[other] = qo.value || null;
+      if (atMap.has(i)) d.at = atMap.get(i);
       if (acts[i] === 'unlink') d[side] = null;
       const ch = {}; for (const k in d) if (nv(d[k]) !== nv(x[k])) ch[k] = d[k];
       if (Object.keys(ch).length) ops.push({ op: 'patch', id: x.id, data: ch });
@@ -1126,12 +1215,14 @@ function fConfirm(text, okText, fn) {
 
 /* ================= الأحداث ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-tog],[data-ftog],[data-focus],[data-fix],[data-open],[data-act],[data-dec],[data-cancel],[data-opentree],[data-rm]'); if (!t) return;
+  const t = e.target.closest('[data-tab],[data-famsel],[data-famdel],[data-tog],[data-ftog],[data-focus],[data-fix],[data-open],[data-act],[data-dec],[data-cancel],[data-opentree],[data-rm]'); if (!t) return;
   if (ui.dragged && t.closest('#chart')) { ui.dragged = false; return; }
   const d = t.dataset;
   if (d.opentree) return openTree(d.opentree);
   if (d.tab) { ui.tab = d.tab; closeSheet(); renderTree(true); scrollTo(0, 0); return; }
   if (d.tog) { ui.exp.has(d.tog) ? ui.exp.delete(d.tog) : ui.exp.add(d.tog); if ($('#tv')) { $('#tv').innerHTML = treeBody(); afterTreeBody(); } return; }
+  if (d.famsel != null) { ui.fam = +d.famsel; LS.set('fam:' + S.treeId, ui.fam); ui.root = null; ui.cz = null; ui.searchAll = false; const fr = famRoot(); if (fr) { ui.exp.add(fr.id); for (const k of S.kidsOf.get(fr.id) || []) ui.exp.add(k.id); } if (ui.view === 'family') { ui.view = 'list'; LS.set('view', 'list'); renderTree(true); } else if ($('#tv')) { $('#tv').innerHTML = treeBody(); afterTreeBody(); } return; }
+  if (d.famdel != null) { const F = [...(S.tree.families || [])]; F.splice(+d.famdel, 1); saveTree({ families: F }); return; }
   if (d.focus) { ui.focus = d.focus; ui.cz = null; if ($('#tv')) { $('#tv').innerHTML = treeBody(); afterTreeBody(); } return; }
   if (d.ftog) { ui.fexp.has(d.ftog) ? ui.fexp.delete(d.ftog) : ui.fexp.add(d.ftog); if ($('#tv')) { $('#tv').innerHTML = treeBody(); afterTreeBody(); } return; }
   if (d.fix) { const x = treeIssues()[+d.fix]; if (x && x.ops) { t.disabled = true; if (await submit(x.ops, 'تصحيح ' + x.p.name)) { ui.last = null; renderTree(true); } } return; }
@@ -1143,6 +1234,10 @@ document.addEventListener('click', async e => {
   const tv = () => { if ($('#tv')) { $('#tv').innerHTML = treeBody(); afterTreeBody(); } };
   if (a === 'close') closeSheet();
   else if (a === 'gadd') fQuick(d.kind, p);
+  else if (a === 'searchscope') { ui.searchAll = !ui.searchAll; tv(); }
+  else if (a === 'famadd') { saveTree({ families: [...(S.tree.families || []), { name: 'عائلة جديدة', rootId: null }] }); }
+  else if (a === 'famsuggest') { saveTree({ families: suggestFams() }); }
+  else if (a === 'migrate') fConfirm(`نقل ${num(S.base.size)} شخصاً إلى الحفظ المحسّن؟ تأكد أولاً أنك نشرت قواعد الحماية الجديدة.`, 'نعم، انقل', migrateStorage);
   else if (a === 'fixall') { const is = treeIssues(); fConfirm(`تطبيق ${num(is.length)} إصلاح؟`, 'نعم، أصلح الكل', async () => { if (await submit(is.flatMap(x => x.ops || []), 'إصلاح الشجرة')) { ui.last = null; renderTree(true); } }); }
   else if (a === 'me') setMe(d.id);
   else if (a === 'gome') { ui.focus = null; ui.cz = null; tv(); }

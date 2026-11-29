@@ -8,7 +8,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection,
   query, where, onSnapshot, getDoc, setDoc, updateDoc, deleteDoc, writeBatch,
-  arrayUnion as aU, arrayRemove as aR, Timestamp
+  arrayUnion as aU, arrayRemove as aR, Timestamp, deleteField as dF
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 let auth, db, rv;
@@ -79,5 +79,6 @@ export async function batch(ops) {
 }
 export const arrayUnion = v => aU(v);
 export const arrayRemove = v => aR(v);
+export const deleteField = () => dF();
 export const ts = date => Timestamp.fromDate(date);
 export const newId = () => doc(collection(db, '_')).id;
